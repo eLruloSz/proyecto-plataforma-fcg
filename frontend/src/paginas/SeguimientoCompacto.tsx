@@ -130,6 +130,53 @@ function useSeguimientoConcurso(anio: number) {
   });
 }
 
+/**
+ * Hitos del concurso como línea de tiempo: van en su orden (1, 2, 3…) unidos por una línea vertical.
+ * En pantallas anchas se parte en dos columnas que se leen de arriba abajo (la izquierda primero).
+ * Punto verde con ✓ = todos los liceos lo cumplieron; color marca = algunos; gris = ninguno.
+ */
+function LineaTiempoHitos({ porHito, total }: { porHito: { h: Hito; n: number }[]; total: number }) {
+  const mitad = Math.ceil(porHito.length / 2);
+  const columnas = [porHito.slice(0, mitad), porHito.slice(mitad)].filter((c) => c.length);
+  return (
+    <div className="grid gap-x-8 sm:grid-cols-2">
+      {columnas.map((col, ci) => (
+        <ol key={ci} className="relative">
+          {col.map(({ h, n }, i) => {
+            const numero = ci * mitad + i + 1;
+            const completo = n === total;
+            const parcial = n > 0 && !completo;
+            const ultimo = i === col.length - 1;
+            const punto = completo
+              ? 'border-green-600 bg-green-600 text-white'
+              : parcial ? 'border-marca-600 bg-white text-marca-700' : 'border-gray-300 bg-white text-gray-400';
+            return (
+              <li key={h.codigo} className="relative grid grid-cols-[1.5rem_minmax(0,1fr)_5rem_2.75rem] items-center gap-2 py-1.5 text-xs">
+                {/* Tramo de línea hacia el siguiente hito: verde si este ya está completo. */}
+                {!ultimo && (
+                  <span aria-hidden="true"
+                    className={`absolute left-[11px] top-[calc(50%+11px)] h-[calc(100%-22px)] w-0.5 rounded-full ${completo ? 'bg-green-600' : 'bg-gray-200'}`} />
+                )}
+                <span className={`relative z-10 flex h-6 w-6 items-center justify-center rounded-full border-2 text-[10px] font-semibold tabular-nums ${punto}`}
+                  title={completo ? 'Cumplido por todos los liceos' : parcial ? 'Cumplido por algunos liceos' : 'Ningún liceo lo cumplió'}>
+                  {completo
+                    ? <svg viewBox="0 0 16 16" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M3.5 8.5l3 3 6-7" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                    : numero}
+                </span>
+                <span className={`truncate ${n === 0 ? 'text-gray-400' : 'text-gray-700'}`} title={`${numero}. ${h.nombre}`}>
+                  {completo && <span className="mr-1 text-gray-400 tabular-nums">{numero}.</span>}{h.nombre}
+                </span>
+                <Barra valor={n} total={total} tono={completo ? 'bg-green-600' : 'bg-marca-600'} />
+                <span className="text-right tabular-nums text-gray-500">{n}/{total}</span>
+              </li>
+            );
+          })}
+        </ol>
+      ))}
+    </div>
+  );
+}
+
 /** Indicador para el Resumen de un concurso: % de hitos cumplidos y avance de cada hito. */
 export function IndicadorSeguimiento({ anio, onVerTodo }: { anio: number; onVerTodo: () => void }) {
   const { data } = useSeguimientoConcurso(anio);
@@ -158,15 +205,7 @@ export function IndicadorSeguimiento({ anio, onVerTodo }: { anio: number; onVerT
           <div className="mt-3 text-sm text-gray-700">{completos} de {filas.length} liceos con todo completo</div>
         </div>
         <div className="tarjeta rounded-xl px-5 py-4">
-          <ul className="grid gap-x-8 gap-y-2 sm:grid-cols-2">
-            {porHito.map(({ h, n }) => (
-              <li key={h.codigo} className="grid grid-cols-[minmax(0,1fr)_5rem_2.75rem] items-center gap-2 text-xs">
-                <span className="truncate text-gray-700" title={h.nombre}>{h.nombre}</span>
-                <Barra valor={n} total={filas.length} tono={n === filas.length ? 'bg-green-600' : 'bg-marca-600'} />
-                <span className="text-right tabular-nums text-gray-500">{n}/{filas.length}</span>
-              </li>
-            ))}
-          </ul>
+          <LineaTiempoHitos porHito={porHito} total={filas.length} />
         </div>
       </div>
     </section>

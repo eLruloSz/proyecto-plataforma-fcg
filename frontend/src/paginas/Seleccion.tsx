@@ -426,9 +426,9 @@ function FilaFinalista({ f, soloLectura, ocupado, comparar, sinCupoParaComparar,
 
 const SI_NO = (n: number | null | undefined) => (n === null || n === undefined ? null : n);
 
-function Dato({ t, v }: { t: string; v: React.ReactNode }) {
+function Dato({ t, v, className = '' }: { t: string; v: React.ReactNode; className?: string }) {
   if (v === null || v === undefined || v === '') return null;
-  return <div><dt className="text-[11px] text-gray-500">{t}</dt><dd className="text-sm">{v}</dd></div>;
+  return <div className={`min-w-0 ${className}`}><dt className="text-[11px] text-gray-500">{t}</dt><dd className="break-words text-sm">{v}</dd></div>;
 }
 
 /** Por qué se decidió así: lo escribe el comité, una nota por estudiante. */
@@ -441,12 +441,13 @@ function NotasComite({ f, etapaId, soloLectura, onCambio }: { f: Finalista; etap
     onSuccess: () => { avisar('Notas guardadas'); onCambio(); },
     onError: (err: Error) => avisar(err.message, 'error'),
   });
-  if (soloLectura && !f.notas) return null;
   return (
-    <section>
-      <h3 className="subtitulo mb-2">Notas del comité</h3>
-      <textarea rows={2} className="input" disabled={soloLectura} value={texto} maxLength={4000}
-        placeholder="Por qué se decidió así, acuerdos, condiciones…" onChange={(ev) => setTexto(ev.target.value)} />
+    <section className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4">
+      <h3 className="subtitulo mb-1">Notas del comité</h3>
+      {soloLectura && !f.notas
+        ? <p className="text-xs text-gray-500">El comité no dejó notas para este estudiante.</p>
+        : <textarea rows={12} className="input min-h-[220px] resize-y bg-white" disabled={soloLectura} value={texto} maxLength={4000}
+            placeholder="Acuerdos, condiciones, etc…" onChange={(ev) => setTexto(ev.target.value)} />}
       {!soloLectura && (
         <div className="mt-1.5 flex items-center justify-end gap-2">
           {cambio && <span className="text-[11px] text-amber-700">Sin guardar</span>}
@@ -506,8 +507,8 @@ function FichaFinalista({ f, soloLectura, ocupado, etapaId, posicion, total, onA
           <div className="ml-auto"><Decision f={f} soloLectura={soloLectura} ocupado={ocupado} onMarcar={onMarcar} /></div>
         </div>
 
-        {/* A la izquierda, quién es; a la derecha, cómo le fue en las entrevistas. */}
-        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        {/* A la izquierda, quién es y sus entrevistas (consulta); a la derecha, las notas del comité (lo principal). */}
+        <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)]">
           <div>
             <section>
               <h3 className="subtitulo mb-3">Datos</h3>
@@ -518,7 +519,9 @@ function FichaFinalista({ f, soloLectura, ocupado, etapaId, posicion, total, onA
                 <Dato t="Curso" v={f.curso} />
                 <Dato t="Promedio" v={f.promedio !== null ? nota(f.promedio) : null} />
                 <Dato t="Posición en el curso" v={f.posicion_curso} />
-                <Dato t="Correo" v={f.email} />
+                <Dato t="Correo" className="col-span-2" v={f.email
+                  ? <a href={`mailto:${f.email}`} className="break-all text-blue-700 hover:underline">{f.email}</a>
+                  : null} />
                 <Dato t="Teléfono" v={f.telefono} />
                 <Dato t="Posición en el ranking" v={f.ranking?.posicion} />
               </dl>
@@ -544,21 +547,19 @@ function FichaFinalista({ f, soloLectura, ocupado, etapaId, posicion, total, onA
               </>
             )}
 
-            {(!soloLectura || f.notas) && (
-              <>
-                <Separador />
-                <NotasComite f={f} etapaId={etapaId} soloLectura={soloLectura} onCambio={onCambio} />
-              </>
-            )}
+            <Separador />
+            <section>
+              <h3 className="subtitulo mb-3">Entrevistas</h3>
+              {f.entrevistas.length === 0 && <p className="text-xs text-gray-500">Todavía no tiene entrevistas registradas.</p>}
+              <div className="space-y-2">
+                {f.entrevistas.map((e) => <BloqueEntrevista key={`${f.id}:${e.etapa_id}`} f={f} e={e} soloLectura={soloLectura} onCambio={onCambio} />)}
+              </div>
+            </section>
           </div>
 
-          <section className="rounded-2xl border border-gray-200 bg-gray-50/70 p-4">
-            <h3 className="subtitulo mb-3">Entrevistas</h3>
-            {f.entrevistas.length === 0 && <p className="text-xs text-gray-500">Todavía no tiene entrevistas registradas.</p>}
-            <div className="space-y-3">
-              {f.entrevistas.map((e) => <BloqueEntrevista key={`${f.id}:${e.etapa_id}`} f={f} e={e} soloLectura={soloLectura} onCambio={onCambio} />)}
-            </div>
-          </section>
+          <div className="lg:sticky lg:top-0 lg:self-start">
+            <NotasComite f={f} etapaId={etapaId} soloLectura={soloLectura} onCambio={onCambio} />
+          </div>
         </div>
       </div>
     </Modal>
@@ -725,7 +726,7 @@ function BloqueEntrevista({ f, e, soloLectura, onCambio }: { f: Finalista; e: En
   };
 
   return (
-    <div className="rounded-lg border border-gray-200 p-3">
+    <div className="rounded-lg border border-gray-200 p-2.5 text-[13px]">
       <input ref={entrada} type="file" hidden accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         onChange={(ev) => { const a = ev.target.files?.[0]; ev.target.value = ''; if (a) subir(a); }} />
       <div className="flex flex-wrap items-center gap-2">
@@ -746,21 +747,21 @@ function BloqueEntrevista({ f, e, soloLectura, onCambio }: { f: Finalista; e: En
       </div>
       {e.comentario && <p className="mt-2 text-xs text-gray-600"><span className="text-gray-400">Nota de la agenda:</span> {e.comentario}</p>}
 
-      <div className="mt-3">
+      <div className="mt-2">
         <span className="label">Apreciación general</span>
         <div className="flex flex-wrap gap-1.5">
           {ORDEN_APRECIACION.map((a) => (
             <button key={a} disabled={soloLectura || guardarApreciacion.isPending} aria-pressed={apreciacion === a}
               onClick={() => { const nueva = apreciacion === a ? null : a; setApreciacion(nueva); guardarApreciacion.mutate(nueva); }}
-              className={`rounded-md border px-2.5 py-1.5 text-xs ${apreciacion === a ? `${APRECIACIONES[a].activo} font-semibold` : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 disabled:hover:bg-white'}`}>
+              className={`rounded-md border px-2 py-1 text-xs ${apreciacion === a ? `${APRECIACIONES[a].activo} font-semibold` : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50 disabled:hover:bg-white'}`}>
               {APRECIACIONES[a].texto}
             </button>
           ))}
         </div>
       </div>
-      <label className="mt-3 block">
+      <label className="mt-2 block">
         <span className="label">Observaciones de la entrevista</span>
-        <textarea rows={3} className="input" disabled={soloLectura} value={observaciones} maxLength={4000}
+        <textarea rows={2} className="input text-xs" disabled={soloLectura} value={observaciones} maxLength={4000}
           placeholder={soloLectura ? 'Sin observaciones' : 'Qué se destacó, dudas, compromisos…'} onChange={(ev) => setObservaciones(ev.target.value)} />
       </label>
       {!soloLectura && (

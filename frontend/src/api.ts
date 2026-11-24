@@ -294,7 +294,11 @@ export interface PreviaRanking {
 export interface CargaRanking { carga: { id: string; nombre_archivo: string; cargado_en: string; filas_ok: number; advertencias: Observacion[] } | null }
 
 // --- Tareas de la etapa (pantalla de Inicio) ---------------------------------
-export interface TareaEtapa { clave: string; titulo: string; detalle: string; hecha: boolean; accion?: { texto: string; ruta: string } }
+export interface TareaEtapa {
+  clave: string; titulo: string; detalle: string; hecha: boolean; accion?: { texto: string; ruta: string };
+  /** Avance de la tarea cuando se cuenta (ej. liceos avisados de un total). */
+  progreso?: { hechos: number; total: number };
+}
 export interface TareasEtapa {
   etapa: Etapa & { tipo: 'INVITACION' | 'ENCUENTRO' | 'PRESELECCION' | 'ENTREVISTA' | 'GENERAL' };
   siguiente: { id: string; orden: number; nombre: string } | null;

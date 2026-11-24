@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, CargaRanking, Encuentro, Invitado, VistaAvance } from '../api';
+import { api, CargaRanking, Encuentro, Invitado, TareasEtapa, VistaAvance } from '../api';
 import { useProceso } from '../Layout';
 import { etiquetaEntrevista, tipoEtapa, useEtapa } from '../etapa';
 import { TerminarEtapa } from './TerminarEtapa';
 import { FechasEncuentro, fechaEncuentro, InscribirEnBloque, RegistrarAsistencia, useEncuentros } from './Encuentro';
 import { ImportarContactos } from './ImportarContactos';
-import { Caja, Cargando, ErrorCarga, Etiqueta, fecha, Icono, Modal, nota, useAviso, Vacio } from '../ui';
+import { Caja, Cargando, DesplazamientoDoble, ErrorCarga, Etiqueta, fecha, Icono, Modal, nota, useAviso, Vacio } from '../ui';
 import { ConfigurarEtapas } from './ConfigurarEtapas';
 import { useSesion } from '../sesion';
 import { CeldaFicha, CeldaLugar, CeldasRanking, columnasRanking, EncabezadoLugar, EncabezadosRanking, FichaModal, MarcarSegunRanking, SubirRanking } from './Preseleccion';
@@ -29,6 +29,9 @@ const AYUDA: Record<string, string> = {
   ENTREVISTA: 'Después de las entrevistas, marca quién avanza.',
   GENERAL: 'Marca quién avanza y quién no.',
 };
+
+/** Columna del estudiante: queda fija a la izquierda al desplazar la tabla hacia la derecha. */
+const FIJA = 'sticky left-0 z-[2] shadow-[inset_-1px_0_0_theme(colors.gray.200)]';
 
 /** Tras cualquier cambio de avance hay que refrescar varias vistas. */
 const CLAVES = ['avance', 'proceso', 'dashboard', 'invitados', 'tareas'];
@@ -108,6 +111,12 @@ export function Avance() {
     queryKey: ['avance', anteriorId], enabled: !!anteriorId,
     queryFn: () => api.get<VistaAvance>(`/avance/${anteriorId}`),
   });
+  // Tareas de la etapa: de aquí sale el aviso del resultado a los liceos (etapas 3, 4 y 5).
+  const { data: tareasEtapa } = useQuery({
+    queryKey: ['tareas', etapaId], enabled: !!etapaId,
+    queryFn: () => api.get<TareasEtapa>(`/dashboard/tareas?etapaId=${etapaId}`),
+  });
+  const avisoLiceos = tareasEtapa?.tareas.find((t) => t.clave === 'liceos');
   const [filtro, setFiltro] = useState<Filtro>('todos');
   const [confirmando, setConfirmando] = useState(false);
   const [deshaciendo, setDeshaciendo] = useState<Fila | null>(null);
@@ -266,8 +275,13 @@ export function Avance() {
   // Paso 4: estado de los avisos y de la etapa.
   const enCurso = e.id === actual?.id;
   const sinAvisar = r.sin_avisar_pasa + r.sin_avisar_no_pasa;
-  const listaParaTerminar = enCurso && marcadas === 0 && sinAvisar === 0 && r.pendientes_de_decidir === 0;
-  const pasoActivo = marcadas > 0 ? 3 : sinAvisar > 0 || listaParaTerminar ? 4 : r.pendientes_de_decidir > 0 ? 1 : 0;
+  // En las etapas con resultado a los liceos, primero se avisa al liceo (puede hacer observaciones)
+  // y después a cada estudiante, como en los correos del concurso anterior.
+  const confirmadosEtapa = r.confirmados_pasa + r.confirmados_no_pasa;
+  const liceosPendientes = !!avisoLiceos && confirmadosEtapa > 0 && !avisoLiceos.hecha;
+  const listaParaTerminar = enCurso && marcadas === 0 && sinAvisar === 0 && !liceosPendientes && r.pendientes_de_decidir === 0;
+  const pasoActivo = marcadas > 0 ? 3 : sinAvisar > 0 || liceosPendientes || listaParaTerminar ? 4 : r.pendientes_de_decidir > 0 ? 1 : 0;
+  const avisarLiceos = () => avisoLiceos?.accion && navegar(avisoLiceos.accion.ruta);
   const ra = vAnterior?.resumen;
 
   return (
@@ -397,18 +411,35 @@ export function Avance() {
           </div>
           <div ref={pasoAvisarRef} className={`space-y-2 rounded-md ${pasoActivo === 4 ? '-m-2 bg-marca-50/60 p-2 ring-2 ring-marca-300' : ''}`}>
             <p className="text-xs font-semibold text-gray-500"><span className="mr-1 inline-flex h-5 w-5 items-center justify-center rounded-full bg-marca-700 text-[11px] text-white">4</span>Avisar y terminar</p>
-            <PasoAviso texto="Avisar a los que avanzan" pendientes={r.sin_avisar_pasa} confirmados={r.confirmados_pasa}
-              onAvisar={() => avisarA('PASA')} deshabilitado={soloLectura} />
-            <PasoAviso texto="Avisar a los que no avanzan" pendientes={r.sin_avisar_no_pasa} confirmados={r.confirmados_no_pasa}
-              onAvisar={() => avisarA('NO_PASA')} deshabilitado={soloLectura} />
+            {avisoLiceos && (
+              liceosPendientes ? (
+                <button className="btn-primario w-full" disabled={soloLectura} onClick={avisarLiceos}>
+                  1° Avisar a los liceos{avisoLiceos.progreso ? ` (${avisoLiceos.progreso.hechos} de ${avisoLiceos.progreso.total})` : ''}
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-500">
+                  {confirmadosEtapa > 0
+                    ? <><span className="text-green-700">✓</span> Liceos avisados{avisoLiceos.progreso ? ` (${avisoLiceos.progreso.hechos} de ${avisoLiceos.progreso.total})` : ''}
+                      <button className="ml-auto underline hover:text-gray-900" onClick={avisarLiceos}>escribir de nuevo</button></>
+                    : <><span>—</span> Avisar a los liceos: aún no hay confirmados</>}
+                </div>
+              )
+            )}
+            {liceosPendientes && sinAvisar > 0 && (
+              <p className="text-[11px] text-gray-500">Primero el liceo: puede hacer observaciones antes de que se le avise a cada estudiante.</p>
+            )}
+            <PasoAviso texto={`${avisoLiceos ? '2° ' : ''}Avisar a los que avanzan`} pendientes={r.sin_avisar_pasa} confirmados={r.confirmados_pasa}
+              onAvisar={() => avisarA('PASA')} deshabilitado={soloLectura} secundario={liceosPendientes} />
+            <PasoAviso texto={`${avisoLiceos ? '2° ' : ''}Avisar a los que no avanzan`} pendientes={r.sin_avisar_no_pasa} confirmados={r.confirmados_no_pasa}
+              onAvisar={() => avisarA('NO_PASA')} deshabilitado={soloLectura} secundario={liceosPendientes} />
             {enCurso ? (
               <>
                 <button className={`w-full ${listaParaTerminar ? 'btn-primario' : 'btn-secundario'}`} disabled={soloLectura} onClick={() => setTerminando({})}>
-                  {e.siguiente ? `Terminar etapa y pasar a ${e.siguiente.nombre}` : 'Terminar la última etapa'}
+                  {e.siguiente ? `Terminar etapa y pasar a ${e.siguiente.nombre}` : 'Terminar la última etapa y cerrar el concurso'}
                 </button>
                 <p className="text-xs text-gray-500">
                   {listaParaTerminar ? 'Todo listo: ya puedes terminar la etapa.'
-                    : sinAvisar > 0 ? 'Conviene avisar antes de terminar (se puede terminar igual).'
+                    : sinAvisar > 0 || liceosPendientes ? 'Conviene avisar antes de terminar (se puede terminar igual).'
                     : 'Se puede terminar aunque queden pendientes: se mostrarán como advertencia.'}
                 </p>
               </>
@@ -467,19 +498,23 @@ export function Avance() {
         </select>
         </div>
       </div>
-      <div className="tarjeta overflow-x-auto">
+      {/* Con alto máximo y scroll propio: la barra horizontal también va arriba, los encabezados
+          quedan visibles al bajar y el nombre del estudiante queda fijo al ir a la derecha. */}
+      <DesplazamientoDoble className="tarjeta max-h-[calc(100vh-11rem)] overflow-y-auto">
         <table className="tabla">
           <thead>
             <tr>
               {conRanking && <EncabezadoLugar />}
-              <th>ID</th><th>Estudiante</th>
+              <th>ID</th><th className={`${FIJA} !z-[3] bg-gray-50`}>Estudiante</th>
               <th>Liceo</th><th className="text-right">Prom.</th>
               {esPre && <th title="Datos del hogar según la cartola RSH">RSH y hogar</th>}
               {conRanking && <EncabezadosRanking detalle={detalleRanking} />}
               {esEntrevista && <th>Entrevista</th>}
               {esEncuentro && <><th className="min-w-[170px]">Fecha del encuentro</th><th>Asistió</th></>}
               {muestraAcepta && <th>Aceptó postular</th>}
-              {requisitos.map((q) => <th key={q.id} className="min-w-[90px] text-center leading-tight">{q.nombre}</th>)}
+              {requisitos.map((q) => (
+                <EncabezadoRequisito key={q.id} etapaId={e.id} requisito={q} editable={!soloLectura} onCambio={refrescar} />
+              ))}
               <th className="min-w-[170px]">Resultado</th>
             </tr>
           </thead>
@@ -488,11 +523,13 @@ export function Avance() {
             {filas.map((f) => {
               const bloqueado = f.confirmado || !f.en_esta_etapa;
               const fondo = f.confirmado ? 'bg-gray-50 text-gray-500' : f.resultado === 'PASA' ? 'bg-green-50/70' : f.resultado === 'NO_PASA' ? 'bg-red-50/60' : '';
+              // La celda fija necesita un fondo sólido (si no, se ven las columnas que pasan por debajo).
+              const fondoFijo = f.confirmado ? 'bg-gray-50' : f.resultado === 'PASA' ? 'bg-green-50' : f.resultado === 'NO_PASA' ? 'bg-red-50' : 'bg-white';
               return (
                 <tr key={f.id} className={fondo}>
                   {conRanking && <CeldaLugar r={f.ranking} />}
                   <td className="font-mono text-xs">{f.codigo}</td>
-                  <td className={`whitespace-nowrap ${f.resultado === 'NO_PASA' ? 'line-through decoration-red-400' : ''}`}>
+                  <td className={`${FIJA} ${fondoFijo} whitespace-nowrap ${f.resultado === 'NO_PASA' ? 'line-through decoration-red-400' : ''}`}>
                     {f.apellido_paterno} {f.apellido_materno}, {f.nombres}
                     {!f.email && <span className="ml-1 text-[11px] text-red-700">sin email</span>}
                   </td>
@@ -570,7 +607,7 @@ export function Avance() {
             })}
           </tbody>
         </table>
-      </div>
+      </DesplazamientoDoble>
 
       {confirmando && (
         <Modal titulo={`Confirmar avance — ${e.nombre}`} onCerrar={() => setConfirmando(false)} ancho="max-w-2xl"
@@ -624,9 +661,15 @@ export function Avance() {
               Después de enviar cada correo vuelves automáticamente aquí, al paso <strong>4. Avisar y terminar</strong>,
               donde sigues con el otro aviso{e.siguiente && enCurso ? ' y terminas la etapa' : ''}.
             </p>
+            {avisoLiceos && (
+              <p className="text-gray-700">
+                Como en el concurso anterior, conviene avisar <strong>primero a los liceos</strong> (pueden hacer observaciones) y después a cada estudiante.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
-              {r.sin_avisar_pasa > 0 && <button className="btn-primario" onClick={() => { setAvisando(null); avisarA('PASA'); }}>Avisar a los que avanzan ({r.sin_avisar_pasa})</button>}
-              {r.sin_avisar_no_pasa > 0 && <button className="btn-primario" onClick={() => { setAvisando(null); avisarA('NO_PASA'); }}>Avisar a los que no avanzan ({r.sin_avisar_no_pasa})</button>}
+              {avisoLiceos?.accion && <button className="btn-primario" onClick={() => { setAvisando(null); avisarLiceos(); }}>1° Avisar a los liceos</button>}
+              {r.sin_avisar_pasa > 0 && <button className={avisoLiceos ? 'btn-secundario' : 'btn-primario'} onClick={() => { setAvisando(null); avisarA('PASA'); }}>Avisar a los que avanzan ({r.sin_avisar_pasa})</button>}
+              {r.sin_avisar_no_pasa > 0 && <button className={avisoLiceos ? 'btn-secundario' : 'btn-primario'} onClick={() => { setAvisando(null); avisarA('NO_PASA'); }}>Avisar a los que no avanzan ({r.sin_avisar_no_pasa})</button>}
               {r.sin_avisar_pasa + r.sin_avisar_no_pasa === 0 && <span className="text-gray-500">Actualizando…</span>}
             </div>
           </div>
@@ -658,16 +701,52 @@ export function Avance() {
   );
 }
 
+/**
+ * Encabezado de un requisito: con un clic se cambia el nombre (Enter o salir guarda, Esc cancela).
+ * Solo cambia el texto: lo marcado a cada estudiante se mantiene.
+ */
+function EncabezadoRequisito({ etapaId, requisito, editable, onCambio }: {
+  etapaId: string; requisito: { id: string; nombre: string }; editable: boolean; onCambio: () => void;
+}) {
+  const avisar = useAviso();
+  const [texto, setTexto] = useState<string | null>(null);
+  const renombrar = useMutation({
+    mutationFn: (nombre: string) => api.patch(`/avance/${etapaId}/requisitos/${requisito.id}`, { nombre }),
+    onSuccess: () => { setTexto(null); onCambio(); },
+    onError: (e: Error) => avisar(e.message, 'error'),
+  });
+  const guardar = () => {
+    const nombre = (texto ?? '').trim();
+    if (!nombre || nombre === requisito.nombre) return setTexto(null);
+    renombrar.mutate(nombre);
+  };
+  return (
+    <th className="min-w-[90px] text-center leading-tight">
+      {texto !== null ? (
+        <input autoFocus className="input w-full min-w-[110px] px-1.5 py-0.5 text-xs font-normal" value={texto} maxLength={150}
+          disabled={renombrar.isPending} aria-label={`Nuevo nombre para ${requisito.nombre}`}
+          onChange={(ev) => setTexto(ev.target.value)} onBlur={guardar}
+          onKeyDown={(ev) => { if (ev.key === 'Enter') guardar(); if (ev.key === 'Escape') setTexto(null); }} />
+      ) : editable ? (
+        <button type="button" onClick={() => setTexto(requisito.nombre)} title="Clic para cambiar el nombre"
+          className="rounded px-1 font-semibold leading-tight hover:bg-gray-200/70 hover:underline hover:decoration-dotted">
+          {requisito.nombre} <span className="text-[10px] font-normal text-gray-400">✎</span>
+        </button>
+      ) : requisito.nombre}
+    </th>
+  );
+}
+
 /** Una fila del paso 4: aviso pendiente (botón), ya enviado (✓) o sin nadie a quien avisar. */
-function PasoAviso({ texto, pendientes, confirmados, onAvisar, deshabilitado }: {
-  texto: string; pendientes: number; confirmados: number; onAvisar: () => void; deshabilitado?: boolean;
+function PasoAviso({ texto, pendientes, confirmados, onAvisar, deshabilitado, secundario }: {
+  texto: string; pendientes: number; confirmados: number; onAvisar: () => void; deshabilitado?: boolean; secundario?: boolean;
 }) {
   if (pendientes > 0) {
-    return <button className="btn-primario w-full" disabled={deshabilitado} onClick={onAvisar}>{texto} ({pendientes})</button>;
+    return <button className={`${secundario ? 'btn-secundario' : 'btn-primario'} w-full`} disabled={deshabilitado} onClick={onAvisar}>{texto} ({pendientes})</button>;
   }
   return (
     <div className="flex items-center gap-2 rounded-md border border-gray-200 bg-white px-3 py-1.5 text-xs text-gray-500">
-      {confirmados > 0 ? <><span className="text-green-700">✓</span> {texto.replace('Avisar a', 'Avisados')}</> : <><span>—</span> {texto}: aún no hay confirmados</>}
+      {confirmados > 0 ? <><span className="text-green-700">✓</span> {texto.replace(/^(2° )?Avisar a/, 'Avisados')}</> : <><span>—</span> {texto}: aún no hay confirmados</>}
     </div>
   );
 }

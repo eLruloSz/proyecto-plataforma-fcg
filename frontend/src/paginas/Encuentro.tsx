@@ -173,6 +173,14 @@ export function InscribirEnBloque({ estudiantes, encuentros, onCerrar }: { estud
   const liceos = useMemo(() => [...new Map(candidatos.map((f) => [f.liceo_id, `${f.liceo_codigo}. ${f.liceo}`]))].sort((a, b) => a[1].localeCompare(b[1])), [candidatos]);
   const visibles = candidatos.filter((f) => (incluirConFecha || !f.encuentro_evento_id) && (!liceo || f.liceo_id === liceo));
   const elegidosVisibles = visibles.filter((f) => elegidos.has(f.id));
+  // Los primeros N de la lista (en el orden en que se ven) quedan marcados; el resto de la lista, no.
+  const [primeros, setPrimeros] = useState('');
+  const n = Math.max(0, Math.floor(Number(primeros) || 0));
+  const marcarPrimeros = () => setElegidos((s) => {
+    const nuevo = new Set(s);
+    visibles.forEach((f, i) => (i < n ? nuevo.add(f.id) : nuevo.delete(f.id)));
+    return nuevo;
+  });
   const marcarVisibles = (si: boolean) => setElegidos((s) => { const n = new Set(s); visibles.forEach((f) => (si ? n.add(f.id) : n.delete(f.id))); return n; });
   const guardar = useMutation({
     mutationFn: () => api.post<{ inscritos: number; encuentros: Encuentro[] }>(`/encuentros/${fechaId}/inscribir`, { postulacionIds: elegidosVisibles.map((f) => f.id) }),
@@ -207,14 +215,26 @@ export function InscribirEnBloque({ estudiantes, encuentros, onCerrar }: { estud
             <input type="checkbox" checked={incluirConFecha} onChange={(e) => setIncluirConFecha(e.target.checked)} />
             Mostrar también a los que ya tienen fecha (se cambian a esta)
           </label>
-          <button className="ml-auto underline" onClick={() => marcarVisibles(true)}>Marcar todos</button>
+          <span className="ml-auto flex items-center gap-1.5">
+            Marcar los primeros
+            <input type="number" min={1} max={visibles.length} className="input w-16 px-2 py-0.5 text-xs" value={primeros}
+              onChange={(e) => setPrimeros(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && n > 0 && marcarPrimeros()}
+              aria-label="Cantidad de estudiantes a marcar desde el inicio de la lista" />
+            <button className="btn-secundario btn-chico" disabled={n < 1 || !visibles.length} onClick={marcarPrimeros}>Marcar</button>
+          </span>
+          <button className="underline" onClick={() => marcarVisibles(true)}>Marcar todos</button>
           <button className="underline" onClick={() => marcarVisibles(false)}>Ninguno</button>
         </div>
+        <p className="text-xs text-gray-500">
+          Marcados: <strong>{elegidosVisibles.length}</strong> de {visibles.length}. Tip: inscribe a los primeros N en una fecha;
+          como ya quedan con fecha, salen de la lista y los siguientes pasan a ser los primeros para la próxima fecha.
+        </p>
         <ul className="max-h-[45vh] divide-y divide-gray-100 overflow-y-auto rounded-md border border-gray-200">
           {visibles.length === 0 && <li><Vacio>No hay estudiantes sin fecha{liceo ? ' en este liceo' : ''}.</Vacio></li>}
-          {visibles.map((f) => (
+          {visibles.map((f, i) => (
             <li key={f.id}>
               <label className="flex cursor-pointer items-center gap-3 px-3 py-1.5 hover:bg-gray-50">
+                <span className="w-7 text-right text-[11px] tabular-nums text-gray-400">{i + 1}</span>
                 <input type="checkbox" checked={elegidos.has(f.id)}
                   onChange={() => setElegidos((s) => { const n = new Set(s); n.has(f.id) ? n.delete(f.id) : n.add(f.id); return n; })} />
                 <span className="flex-1">{nombre(f)}</span>

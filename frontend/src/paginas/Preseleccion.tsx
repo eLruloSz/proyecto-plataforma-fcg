@@ -128,11 +128,20 @@ export function alertasFicha(f: FichaPostulacion | null): { tono: 'amarillo' | '
   return a;
 }
 
+/** Necesidades del hogar que trae la cartola RSH («Total de personas en tu hogar con:»), con su abreviatura. */
+const APOYOS = [
+  { col: 'con_discapacidad', corto: 'Disc.', titulo: 'discapacidad' },
+  { col: 'con_dependencia', corto: 'Dep.', titulo: 'dependencia' },
+  { col: 'con_invalidez', corto: 'Inv.', titulo: 'invalidez' },
+  { col: 'con_nee', corto: 'NEE', titulo: 'necesidades educativas especiales' },
+] as const;
+
 /** Celda de la tabla de la etapa: datos del hogar y alertas, con botón para abrir la ficha. */
 /** `onCargar`: si el estudiante aún no tiene ficha, «completar ficha» lleva a Cartolas RSH con él ya elegido. */
 export function CeldaFicha({ f, onAbrir, onCargar }: { f: Fila; onAbrir: () => void; onCargar?: () => void }) {
   const alertas = alertasFicha(f.ficha);
-  const apoyo = f.ficha ? (f.ficha.con_discapacidad ?? 0) + (f.ficha.con_dependencia ?? 0) + (f.ficha.con_invalidez ?? 0) + (f.ficha.con_nee ?? 0) : 0;
+  // Personas del hogar con discapacidad, dependencia, invalidez o NEE (según la cartola o la ficha), abreviadas.
+  const apoyos = f.ficha ? APOYOS.map((a) => ({ ...a, n: Number(f.ficha![a.col]) || 0 })).filter((a) => a.n > 0) : [];
   return (
     <button onClick={!f.ficha && onCargar ? onCargar : onAbrir} className="w-full min-w-[150px] rounded-md px-1 py-0.5 text-left hover:bg-gray-100"
       title={!f.ficha && onCargar ? 'Cargar el RSH de este estudiante (cartola o a mano)' : 'Ver o editar la ficha de postulación'}>
@@ -140,9 +149,18 @@ export function CeldaFicha({ f, onAbrir, onCargar }: { f: Fila; onAbrir: () => v
         <div className="space-y-0.5 text-xs">
           <div className="text-gray-800">
             {f.ficha.personas_hogar ? `${f.ficha.personas_hogar} personas` : 'Sin personas del hogar'}
-            {apoyo > 0 && <span className="text-gray-400"> · {apoyo} con apoyo</span>}
             {f.ficha.observaciones && <span className="text-gray-400" title={f.ficha.observaciones}> · 💬</span>}
           </div>
+          {apoyos.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {apoyos.map((a) => (
+                <span key={a.col} title={`${a.n} ${a.n === 1 ? 'persona' : 'personas'} del hogar con ${a.titulo}`}
+                  className="rounded border border-violet-200 bg-violet-50 px-1 py-px text-[10px] font-medium text-violet-800">
+                  {a.corto}{a.n > 1 ? ` ×${a.n}` : ''}
+                </span>
+              ))}
+            </div>
+          )}
           {alertas.map((x) => <div key={x.texto} className={x.tono === 'rojo' ? 'text-red-700' : 'text-yellow-800'}>⚠ {x.texto}</div>)}
         </div>
       )}

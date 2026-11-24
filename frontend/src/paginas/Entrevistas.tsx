@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, BloqueoAgenda, CalendarioEntrevistas, EstadoEntrevista, EstudianteAgenda } from '../api';
@@ -72,6 +72,48 @@ export function Entrevistas() {
   const [editando, setEditando] = useState<{ e: EstudianteAgenda; dia?: string; hora?: string } | null>(null);
   const [celda, setCelda] = useState<{ dia: string; hora: string | null } | null>(null);
   const [editandoHoras, setEditandoHoras] = useState(false);
+  // Arrastrar y soltar: un estudiante de "Por agendar" (o una entrevista ya agendada) a un bloque.
+  const avisar = useAviso();
+  const aplicar = useGuardarCalendario(etapaId ?? '');
+  const [arrastrando, setArrastrando] = useState<EstudianteAgenda | null>(null);
+  const [sobre, setSobre] = useState<string | null>(null);
+  const soltar = useMutation({
+    mutationFn: ({ e, dia, hora }: { e: EstudianteAgenda; dia: string; hora: string }) => {
+      const actual = e.entrevista;
+      // Igual que al agendar con clic: si estaba por solicitar (o cancelada) queda "solicitada"; si no, mantiene su estado.
+      const estado: EstadoEntrevista = !actual || actual.estado === 'POR_SOLICITAR' || actual.estado === 'CANCELADA' ? 'SOLICITADA' : actual.estado;
+      return api.put<CalendarioEntrevistas>(`/entrevistas/${etapaId}/estudiantes/${e.id}`,
+        { fechaHora: aIso(dia, hora), estado, comentario: actual?.comentario ?? null });
+    },
+    onSuccess: (c, { e, dia, hora }) => {
+      aplicar(c);
+      avisar(`${e.nombres} ${e.apellido_paterno}: ${new Date(aIso(dia, hora)).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' })}, ${hora} hrs`);
+    },
+    onError: (err: Error) => avisar(err.message, 'error'),
+  });
+  /** Propiedades para que un elemento se pueda arrastrar. */
+  const arrastrable = (e: EstudianteAgenda) => ({
+    draggable: true,
+    onDragStart: (ev: DragEvent) => { ev.dataTransfer.setData('text/plain', e.id); ev.dataTransfer.effectAllowed = 'move'; setArrastrando(e); },
+    onDragEnd: () => { setArrastrando(null); setSobre(null); },
+  });
+  /** Propiedades para que un bloque reciba lo que se suelta. */
+  const destino = (dia: string, hora: string) => {
+    const clave = `${dia} ${hora}`;
+    return {
+      onDragOver: (ev: DragEvent) => { if (!arrastrando) return; ev.preventDefault(); ev.dataTransfer.dropEffect = 'move'; if (sobre !== clave) setSobre(clave); },
+      onDragLeave: (ev: DragEvent) => { if (!ev.currentTarget.contains(ev.relatedTarget as Node)) setSobre((x) => (x === clave ? null : x)); },
+      onDrop: (ev: DragEvent) => {
+        ev.preventDefault();
+        const e = arrastrando;
+        setArrastrando(null); setSobre(null);
+        if (!e) return;
+        const ya = e.entrevista?.fecha_hora && e.entrevista.estado !== 'CANCELADA'
+          && claveDia(new Date(e.entrevista.fecha_hora)) === dia && horaDe(e.entrevista.fecha_hora) === hora;
+        if (!ya) soltar.mutate({ e, dia, hora });
+      },
+    };
+  };
 
   // Semana inicial: la de la próxima entrevista agendada (o la última, o la actual).
   useEffect(() => {
@@ -105,6 +147,16 @@ export function Entrevistas() {
   // Por agendar: los que siguen en la etapa sin fecha (o con la entrevista cancelada).
   const porAgendar = data.estudiantes.filter((e) => e.en_esta_etapa && !e.confirmado
     && (!e.entrevista?.fecha_hora || e.entrevista.estado === 'CANCELADA'));
+  // Choques automáticos: dos o más entrevistas activas (no canceladas) en el mismo día y hora, en cualquier semana.
+  const porHorario = new Map<string, string[]>();
+  for (const e of conEntrevista) {
+    if (e.entrevista!.estado === 'CANCELADA') continue;
+    const k = new Date(e.entrevista!.fecha_hora!).toISOString();
+    porHorario.set(k, [...(porHorario.get(k) ?? []), e.id]);
+  }
+  const enChoque = new Set([...porHorario.values()].filter((l) => l.length > 1).flat());
+  // "Conflicto de horario" = los marcados a mano con ese estado + los que chocan en el calendario.
+  const conflictos = new Set([...data.estudiantes.filter((e) => e.entrevista?.estado === 'CONFLICTO').map((e) => e.id), ...enChoque]);
   const cuenta = (s: EstadoEntrevista) => data.estudiantes.filter((e) => (e.entrevista?.estado ?? (e.en_esta_etapa ? 'POR_SOLICITAR' : null)) === s).length;
   const etiquetaSemana = `${lunes.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })} – ${masDias(lunes, 4).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
@@ -113,7 +165,7 @@ export function Entrevistas() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="titulo">Calendario de entrevistas <span className="font-normal text-gray-500">· {data.etapa.nombre}</span></h1>
-          <p className="text-sm text-gray-500">Haz clic en un bloque libre para agendar, o en una entrevista para cambiar su estado, moverla o comentar.</p>
+          <p className="text-sm text-gray-500">Haz clic en un bloque libre para agendar, o en una entrevista para cambiar su estado, moverla o comentar. También puedes <strong className="font-medium text-gray-700">arrastrar</strong> a un estudiante de «Por agendar» (o una entrevista ya agendada) hasta un bloque.</p>
         </div>
         <button className="btn-word" onClick={() => setVerPautas(true)}
           title="Elegir de qué estudiantes descargar la pauta de entrevista en Word"><Icono tipo="bajar" /> Descargar Word</button>
@@ -126,7 +178,11 @@ export function Entrevistas() {
       {/* Leyenda con totales */}
       <div className="flex flex-wrap gap-2 text-xs">
         {ORDEN_ESTADOS.map((s) => (
-          <span key={s} className={`rounded-md border px-2 py-1 ${ESTADOS[s].chip}`}>{ESTADOS[s].texto} · <strong>{cuenta(s)}</strong></span>
+          <span key={s} className={`rounded-md border px-2 py-1 ${ESTADOS[s].chip}`}
+            title={s === 'CONFLICTO' ? 'Estudiantes marcados con este estado más los que tienen otra entrevista en el mismo día y hora (borde morado en el calendario)' : undefined}>
+            {ESTADOS[s].texto} · <strong>{s === 'CONFLICTO' ? conflictos.size : cuenta(s)}</strong>
+            {s === 'CONFLICTO' && enChoque.size > 0 && <span className="opacity-80"> ({enChoque.size} en el mismo horario)</span>}
+          </span>
         ))}
       </div>
 
@@ -181,7 +237,9 @@ export function Entrevistas() {
                       );
                     }
                     return (
-                      <td key={dia} className={`group h-[72px] border-b border-l border-gray-100 px-1.5 py-1.5 align-top ${bh ? 'bg-[repeating-linear-gradient(45deg,#f3f4f6,#f3f4f6_6px,#e5e7eb_6px,#e5e7eb_12px)]' : ''}`}>
+                      <td key={dia} {...(!bh ? destino(dia, h) : {})}
+                        className={`group h-[72px] border-b border-l border-gray-100 px-1.5 py-1.5 align-top ${bh ? 'bg-[repeating-linear-gradient(45deg,#f3f4f6,#f3f4f6_6px,#e5e7eb_6px,#e5e7eb_12px)]' : ''} ${
+                          sobre === `${dia} ${h}` ? 'bg-marca-50 outline-dashed outline-2 -outline-offset-2 outline-marca-400' : arrastrando && !bh ? 'bg-gray-50/60' : ''}`}>
                         <div className="space-y-1">
                           {bh && (
                             <button className="w-full rounded px-1 text-left text-xs text-gray-600 hover:underline" onClick={() => setCelda({ dia, hora: h })}>
@@ -189,13 +247,18 @@ export function Entrevistas() {
                             </button>
                           )}
                           {lista.map((e) => (
-                            <Chip key={e.id} estado={e.entrevista!.estado} alerta={choque && e.entrevista!.estado !== 'CANCELADA'} onClick={() => setEditando({ e })}>
-                              <div className="truncate font-medium">{nombre(e)}</div>
-                              <div className="truncate opacity-80">{e.liceo_codigo}. {e.liceo}</div>
-                            </Chip>
+                            <div key={e.id} {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
+                              <Chip estado={e.entrevista!.estado} alerta={choque && e.entrevista!.estado !== 'CANCELADA'} onClick={() => setEditando({ e })}>
+                                <div className="truncate font-medium">{nombre(e)}</div>
+                                <div className="truncate opacity-80">{e.liceo_codigo}. {e.liceo}</div>
+                              </Chip>
+                            </div>
                           ))}
+                          {sobre === `${dia} ${h}` && arrastrando && (
+                            <div className="rounded border border-dashed border-marca-400 px-1 py-1 text-xs text-marca-700">Soltar: {arrastrando.nombres} {arrastrando.apellido_paterno}</div>
+                          )}
                           {choque && <div className="text-[11px] font-medium text-purple-700">⚠ {activas.length} en el mismo horario</div>}
-                          {!bh && !activas.length && (
+                          {!bh && !activas.length && !(sobre === `${dia} ${h}` && arrastrando) && (
                             <button onClick={() => setCelda({ dia, hora: h })}
                               className="w-full rounded border border-dashed border-transparent px-1 py-1 text-left text-xs text-gray-300 group-hover:border-gray-300 group-hover:text-gray-500">
                               + agendar
@@ -215,15 +278,15 @@ export function Entrevistas() {
         <aside className="tarjeta h-fit">
           <div className="border-b border-gray-200 px-4 py-2.5">
             <h2 className="subtitulo">Por agendar ({porAgendar.length})</h2>
-            <p className="text-xs text-gray-500">Siguen en la etapa y no tienen fecha.</p>
+            <p className="text-xs text-gray-500">Siguen en la etapa y no tienen fecha. Arrástralos a un bloque del calendario o haz clic para elegir la fecha.</p>
           </div>
           <ul className="max-h-[520px] divide-y divide-gray-100 overflow-y-auto">
             {porAgendar.length === 0 && <li><Vacio>Todos tienen fecha.</Vacio></li>}
             {porAgendar.map((e) => {
               const s = e.entrevista?.estado ?? 'POR_SOLICITAR';
               return (
-                <li key={e.id}>
-                  <button className="flex w-full items-start gap-2 px-4 py-2 text-left text-sm hover:bg-gray-50" onClick={() => setEditando({ e })}>
+                <li key={e.id} {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
+                  <button className="flex w-full cursor-grab items-start gap-2 px-4 py-2 text-left text-sm hover:bg-gray-50 active:cursor-grabbing" onClick={() => setEditando({ e })}>
                     <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${ESTADOS[s].punto}`} title={ESTADOS[s].texto} />
                     <span className="min-w-0">
                       <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}</span>

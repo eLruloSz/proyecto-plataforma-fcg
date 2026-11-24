@@ -68,7 +68,7 @@ function Tareas({ t, consultando, onTerminar }: { t: TareasEtapa; consultando: b
           </p>
           <button className={`w-full ${t.lista ? 'btn-primario' : 'btn-secundario btn-chico'}`} onClick={onTerminar}
             title={t.siguiente ? `Terminar etapa y pasar a ${t.siguiente.nombre}` : undefined}>
-            {t.siguiente ? `Pasar a ${t.siguiente.nombre}` : 'Terminar la última etapa'}
+            {t.siguiente ? `Pasar a ${t.siguiente.nombre}` : 'Terminar la última etapa y cerrar el concurso'}
           </button>
         </div>
       )}

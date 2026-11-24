@@ -217,7 +217,8 @@ export class EnviosService {
 
   /**
    * Textos de los estudiantes de cada liceo:
-   *  - detalle ({{estudiantes}}): una línea por estudiante con su Id, etapa y lo que le falta.
+   *  - detalle ({{estudiantes}}): una línea por estudiante con su curso, su situación y lo que le falta
+   *    (sin Id ni nombre de etapa: son internos de la fundación).
    *    Es lo que la contraparte necesita para ayudar a los estudiantes a completar su postulación.
    *  - lista ({{lista_estudiantes}}): solo los nombres de los que siguen en el proceso, sin Id
    *    ni etapa. Es la que va en la invitación a postular (junto con el enlace al formulario).
@@ -247,14 +248,16 @@ export class EnviosService {
       const nombre = `${r.apellido_paterno}${r.apellido_materno ? ' ' + r.apellido_materno : ''}, ${r.nombres}`;
       let situacion: string;
       if (r.estado === 'DESISTIO') situacion = 'No aceptó la invitación.';
-      else if (r.estado === 'NO_CONTINUA') situacion = `No continúa en el proceso (llegó hasta: ${r.etapa}).`;
+      // Hasta qué etapa llegó es información interna de la fundación: al liceo no se le dice.
+      else if (r.estado === 'NO_CONTINUA') situacion = 'No continúa en el proceso.';
       else if (r.estado === 'BECARIO') situacion = 'Seleccionado/a como becario/a.';
       else {
-        situacion = `Etapa actual: ${r.etapa}.`;
+        // Los nombres de las etapas y los Id son internos de la fundación: al liceo no se le muestran.
+        situacion = 'Continúa en el proceso.';
         if (r.orden === 1 && r.confirmacion === 'PENDIENTE') situacion += ' Aún no confirma su interés en postular.';
         if (r.faltan.length) situacion += ` Le falta: ${r.faltan.join(', ')}.`;
       }
-      const linea = `• ${r.codigo} — ${nombre} (${r.curso}). ${situacion}`;
+      const linea = `• ${nombre} (${r.curso}). ${situacion}`;
       if (!porLiceo.has(r.liceo_id)) porLiceo.set(r.liceo_id, []);
       porLiceo.get(r.liceo_id)!.push(linea);
     }

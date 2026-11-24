@@ -63,9 +63,12 @@ export function TablaSeguimiento({ data, onMarcar }: {
           </tr>
         </thead>
         <tbody>
-          {data.filas.map((f) => (
-            <tr key={f.id} className="group">
-              <td className={`${FIJA} bg-white group-hover:bg-gray-50`}>
+          {data.filas.map((f) => {
+            // Los liceos que no participan se resaltan en rojo en toda la fila.
+            const noParticipa = f.participacion === 'NO_PARTICIPA';
+            return (
+            <tr key={f.id} className={`group ${noParticipa ? '!bg-red-50 hover:!bg-red-100' : ''}`}>
+              <td className={`${FIJA} ${noParticipa ? 'border-l-4 border-l-red-400 bg-red-50 group-hover:bg-red-100' : 'bg-white group-hover:bg-gray-50'}`}>
                 {onMarcar
                   ? <Link to={`/liceos/${f.id}`} className="hover:underline"><span className="text-gray-400">{f.codigo}.</span> {f.nombre}</Link>
                   : <span><span className="text-gray-400">{f.codigo}.</span> {f.nombre}</span>}
@@ -99,7 +102,8 @@ export function TablaSeguimiento({ data, onMarcar }: {
                 );
               })}
             </tr>
-          ))}
+            );
+          })}
         </tbody>
         <tfoot>
           <tr className="bg-gray-50 text-xs font-semibold text-gray-600">

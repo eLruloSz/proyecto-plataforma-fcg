@@ -19,7 +19,20 @@ export interface Tarea {
   detalle: string;
   hecha: boolean;
   accion?: { texto: string; ruta: string };
+  /** Avance de la tarea cuando se cuenta (ej. liceos avisados de un total). */
+  progreso?: { hechos: number; total: number };
 }
+
+/**
+ * Correo del resultado a las contrapartes en cada etapa: hito que lo registra.
+ * Según los correos del concurso anterior, primero se avisa al liceo (que puede
+ * hacer observaciones) y después a cada estudiante.
+ */
+const HITO_RESULTADO_LICEO: Record<string, string> = {
+  PRESELECCION: 'RESULTADO_PRESELECCION_1',
+  ENTREVISTA: 'RESULTADO_PRESELECCION_2',
+  ENTREVISTA_COMITE: 'RESULTADO_FINAL',
+};
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
@@ -128,6 +141,27 @@ export class TareasService {
       ].filter(Boolean).join(' · '),
       accion: { texto: sinConfirmar ? 'Revisar y confirmar' : 'Decidir', ruta },
     });
+    // Avisar el resultado a los liceos (contrapartes): va ANTES del aviso a los estudiantes.
+    const hitoLiceo = etapa.clave ? HITO_RESULTADO_LICEO[etapa.clave] : undefined;
+    if (hitoLiceo) {
+      const [l] = await this.ds.query(
+        `SELECT COUNT(DISTINCT p.liceo_id)::int AS liceos,
+                COUNT(DISTINCT p.liceo_id) FILTER (WHERE EXISTS (SELECT 1 FROM hitos_liceo h WHERE h.proceso_id = p.proceso_id
+                  AND h.liceo_id = p.liceo_id AND h.codigo = $2 AND h.completado))::int AS avisados
+           FROM postulaciones p
+           LEFT JOIN resultados_etapa r ON r.postulacion_id = p.id AND r.etapa_id = $1
+          WHERE p.etapa_id = $1 OR r.etapa_id = $1`, [etapa.id, hitoLiceo]);
+      const [pl] = await this.ds.query(
+        `SELECT id FROM plantillas_correo WHERE hito_envio = $1 AND activo ORDER BY orden NULLS LAST, creado_en LIMIT 1`, [hitoLiceo]);
+      const volver = `&volver=${encodeURIComponent(`${ruta}?paso=avisar`)}`;
+      tareas.push({
+        clave: 'liceos', titulo: 'Avisar el resultado a los liceos', hecha: l.liceos > 0 && l.avisados >= l.liceos,
+        detalle: confirmados ? `${l.avisados} de ${plural(l.liceos, 'liceo', 'liceos')} avisados` : 'Primero hay que confirmar los resultados.',
+        progreso: { hechos: l.avisados, total: l.liceos },
+        accion: { texto: 'Escribir a los liceos', ruta: pl ? `/comunicacion?plantilla=${pl.id}${volver}` : `/comunicacion?nuevo=1&proposito=INFORME_LICEO${volver}` },
+      });
+    }
+
     tareas.push({
       // En la invitación, el aviso a los que avanzan es el correo para elegir la fecha del encuentro online.
       clave: 'avisar', titulo: tipo === 'INVITACION'
@@ -137,21 +171,6 @@ export class TareasService {
       detalle: confirmados ? `${r.sin_avisar_pasa + r.sin_avisar_no_pasa} sin avisar` : 'Primero hay que confirmar los resultados.',
       accion: { texto: 'Avisar', ruta },
     });
-
-    if (tipo === 'ENTREVISTA') {
-      const [l] = await this.ds.query(
-        `SELECT COUNT(DISTINCT p.liceo_id)::int AS liceos,
-                COUNT(DISTINCT p.liceo_id) FILTER (WHERE EXISTS (SELECT 1 FROM hitos_liceo h WHERE h.proceso_id = p.proceso_id
-                  AND h.liceo_id = p.liceo_id AND h.codigo = 'AVISO_RESULTADOS' AND h.completado))::int AS avisados
-           FROM postulaciones p
-           LEFT JOIN resultados_etapa r ON r.postulacion_id = p.id AND r.etapa_id = $1
-          WHERE p.etapa_id = $1 OR r.etapa_id = $1`, [etapa.id]);
-      tareas.push({
-        clave: 'liceos', titulo: 'Avisar los resultados a los liceos', hecha: l.liceos > 0 && l.avisados >= l.liceos,
-        detalle: `${l.avisados} de ${plural(l.liceos, 'liceo', 'liceos')} avisados`,
-        accion: { texto: 'Escribir a los liceos', ruta: '/comunicacion?nuevo=1&proposito=INFORME_LICEO' },
-      });
-    }
 
     return {
       etapa: { ...etapa, tipo },

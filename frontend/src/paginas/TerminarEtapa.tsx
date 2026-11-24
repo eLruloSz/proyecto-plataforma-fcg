@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, Proceso, TareasEtapa } from '../api';
+import { api, InicioProceso, Proceso, TareasEtapa } from '../api';
+import { useProceso } from '../Layout';
 import { useEtapa } from '../etapa';
 import { Caja, Cargando, Modal, useAviso } from '../ui';
 
@@ -17,6 +19,22 @@ export function TerminarEtapa({ etapaId, onCerrar, mensaje }: { etapaId: string;
   const { data: t, isFetching } = useQuery({
     queryKey: ['tareas', etapaId], queryFn: () => api.get<TareasEtapa>(`/dashboard/tareas?etapaId=${etapaId}`),
     staleTime: 0, refetchOnMount: 'always',
+  });
+
+  // Última etapa: terminarla = cerrar el concurso completo (se confirma escribiendo el año).
+  const { data: proceso } = useProceso();
+  const [anio, setAnio] = useState('');
+  const cerrar = useMutation({
+    mutationFn: () => api.post<InicioProceso>('/proceso/cerrar', { anio: Number(anio) }),
+    onSuccess: (i) => {
+      // Sin proceso activo, la app vuelve a la pantalla de inicio (Concursos anteriores / Iniciar proceso).
+      qc.removeQueries({ predicate: (x) => x.queryKey[0] !== 'inicio' });
+      qc.setQueryData(['inicio'], i);
+      avisar(`Concurso ${proceso?.anio} cerrado: sus datos quedan en Concursos anteriores`);
+      navegar('/');
+      onCerrar();
+    },
+    onError: (e: Error) => avisar(e.message, 'error'),
   });
 
   const terminar = useMutation({
@@ -37,13 +55,54 @@ export function TerminarEtapa({ etapaId, onCerrar, mensaje }: { etapaId: string;
   const r = t.resumen;
 
   if (!t.siguiente) {
+    const anioProceso = proceso?.anio;
     return (
-      <Modal titulo={`Terminar ${t.etapa.nombre}`} onCerrar={onCerrar} ancho="max-w-lg"
-        pie={<button className="btn-secundario" onClick={onCerrar}>Entendido</button>}>
-        <p className="text-sm text-gray-700">
-          Es la última etapa. Cuando esté todo listo, cierra el proceso {''}desde <em>Configurar etapas → Cerrar proceso</em>:
-          los datos quedan guardados en Concursos anteriores.
-        </p>
+      <Modal titulo={`Cerrar el concurso ${anioProceso ?? ''}`} onCerrar={onCerrar} ancho="max-w-lg"
+        pie={<>
+          <button className="btn-secundario" onClick={onCerrar}>Todavía no</button>
+          <button className="btn-peligro" disabled={!anioProceso || anio !== String(anioProceso) || cerrar.isPending} onClick={() => cerrar.mutate()}>
+            {cerrar.isPending ? 'Cerrando…' : `Cerrar concurso ${anioProceso ?? ''}`}
+          </button>
+        </>}>
+        <div className="space-y-3 text-sm">
+          {mensaje && <p className="text-gray-700">{mensaje}</p>}
+          <p className="text-gray-700">
+            <strong>{t.etapa.nombre}</strong> es la última etapa: al terminarla se cierra el concurso {anioProceso} completo.
+            Sus datos quedan guardados en <strong>Concursos anteriores</strong> (solo para consulta) y el sistema vuelve a la
+            pantalla para iniciar el concurso {anioProceso ? anioProceso + 1 : 'siguiente'}.
+          </p>
+          {r.sin_avisar_pasa + r.sin_avisar_no_pasa > 0 && (
+            <Caja tono="amarillo" titulo="Hay estudiantes sin avisar de su resultado">
+              <p>Después de cerrar ya no se podrán enviar correos desde este concurso.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {r.sin_avisar_pasa > 0 && (
+                  <button className="btn-secundario btn-chico" onClick={() => { onCerrar(); navegar(`/comunicacion?nuevo=1&etapa=${t.etapa.id}&tipo=PASA&soloSinAviso=1`); }}>
+                    Avisar a los seleccionados ({r.sin_avisar_pasa})
+                  </button>
+                )}
+                {r.sin_avisar_no_pasa > 0 && (
+                  <button className="btn-secundario btn-chico" onClick={() => { onCerrar(); navegar(`/comunicacion?nuevo=1&etapa=${t.etapa.id}&tipo=NO_PASA&soloSinAviso=1`); }}>
+                    Avisar a los no seleccionados ({r.sin_avisar_no_pasa})
+                  </button>
+                )}
+              </div>
+            </Caja>
+          )}
+          {pendientes.length > 0 ? (
+            <Caja tono="amarillo" titulo="Quedan cosas pendientes en esta etapa">
+              <ul className="list-disc space-y-0.5 pl-5">
+                {pendientes.map((x) => <li key={x.clave}>{x.titulo}: {x.detalle}</li>)}
+              </ul>
+              <p className="mt-2">Puedes cerrar igual.</p>
+            </Caja>
+          ) : <Caja tono="verde">Todas las tareas de la etapa están hechas.</Caja>}
+          <Caja tono="rojo">Un concurso cerrado no se puede volver a abrir.</Caja>
+          <div>
+            <label className="label" htmlFor="anio-cierre-final">Para confirmar, escribe el año del concurso ({anioProceso})</label>
+            <input id="anio-cierre-final" className="input" inputMode="numeric" value={anio} onChange={(e) => setAnio(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && anioProceso && anio === String(anioProceso) && cerrar.mutate()} />
+          </div>
+        </div>
       </Modal>
     );
   }
