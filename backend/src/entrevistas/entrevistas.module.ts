@@ -70,7 +70,14 @@ export class EntrevistasService {
               l.codigo AS liceo_codigo, l.nombre AS liceo,
               (p.etapa_id = $1) AS en_esta_etapa, r.resultado, COALESCE(r.confirmado, FALSE) AS confirmado,
               CASE WHEN en.postulacion_id IS NULL THEN NULL ELSE jsonb_build_object(
-                'fecha_hora', en.fecha_hora, 'estado', en.estado, 'comentario', en.comentario, 'actualizado_en', en.actualizado_en) END AS entrevista
+                'fecha_hora', en.fecha_hora, 'estado', en.estado, 'comentario', en.comentario, 'actualizado_en', en.actualizado_en) END AS entrevista,
+              -- Entrevistas de etapas anteriores (ej. la ronda 1 cuando se mira la ronda 2), para tener a mano sus comentarios.
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('etapa', ex.nombre, 'fecha_hora', x.fecha_hora, 'estado', x.estado, 'comentario', x.comentario)
+                                         ORDER BY ex.orden)
+                          FROM entrevistas x JOIN etapas ex ON ex.id = x.etapa_id
+                         WHERE x.postulacion_id = p.id AND ex.proceso_id = p.proceso_id AND ex.orden < $2
+                           AND ex.clave IN ('ENTREVISTA', 'ENTREVISTA_COMITE')
+                           AND (x.comentario IS NOT NULL OR x.fecha_hora IS NOT NULL)), '[]'::jsonb) AS entrevistas_anteriores
          FROM postulaciones p
          JOIN personas pe ON pe.id = p.persona_id
          JOIN liceos l ON l.id = p.liceo_id
@@ -78,7 +85,7 @@ export class EntrevistasService {
          LEFT JOIN resultados_etapa r ON r.postulacion_id = p.id AND r.etapa_id = $1
         WHERE p.etapa_id = $1 OR en.postulacion_id IS NOT NULL OR (r.confirmado AND r.etapa_id = $1)
         ORDER BY p.correlativo`,
-      [etapaId]);
+      [etapaId, etapa.orden]);
     const bloqueos = await this.ds.query(
       `SELECT id, to_char(fecha, 'YYYY-MM-DD') AS fecha, hora, motivo FROM bloqueos_agenda WHERE etapa_id = $1 ORDER BY fecha, hora NULLS FIRST`,
       [etapaId]);

@@ -1,7 +1,8 @@
 import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, BloqueoAgenda, CalendarioEntrevistas, EstadoEntrevista, EstudianteAgenda } from '../api';
+import { api, BloqueoAgenda, CalendarioEntrevistas, Etapa, EstadoEntrevista, EstudianteAgenda, Proceso } from '../api';
+import { useSesion } from '../sesion';
 import { useProceso } from '../Layout';
 import { DescargarPautas } from './DescargarPautas';
 import { useEtapa } from '../etapa';
@@ -46,6 +47,9 @@ export function Entrevistas() {
   const { etapaId: param } = useParams<{ etapaId?: string }>();
   const { data: proceso } = useProceso();
   const { actual, vista, verEtapa } = useEtapa();
+  const navegar = useNavigate();
+  const { soloLectura } = useSesion();
+  const [verRondas, setVerRondas] = useState(false);
   const etapasEntrevista = useMemo(
     () => proceso?.etapas.filter((e) => CLAVES_ENTREVISTA.includes(e.clave ?? '')) ?? [], [proceso]);
   // La etapa de la dirección; si no viene, la que se está mirando (si es de entrevistas) o la primera de entrevistas.
@@ -157,6 +161,10 @@ export function Entrevistas() {
   const enChoque = new Set([...porHorario.values()].filter((l) => l.length > 1).flat());
   // "Conflicto de horario" = los marcados a mano con ese estado + los que chocan en el calendario.
   const conflictos = new Set([...data.estudiantes.filter((e) => e.entrevista?.estado === 'CONFLICTO').map((e) => e.id), ...enChoque]);
+  const etapaVista = proceso?.etapas.find((x) => x.id === data.etapa.id);
+  // Rondas de la etapa de entrevistas (por defecto 2). Con una sola ronda la lista tiene una etapa sin número de ronda.
+  const rondas = etapaVista?.clave === 'ENTREVISTA' ? (proceso?.etapas ?? []).filter((x) => x.clave === 'ENTREVISTA') : [];
+  const rondasEnCurso = rondas.some((x) => x.estado === 'ACTIVA');
   const cuenta = (s: EstadoEntrevista) => data.estudiantes.filter((e) => (e.entrevista?.estado ?? (e.en_esta_etapa ? 'POR_SOLICITAR' : null)) === s).length;
   const etiquetaSemana = `${lunes.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })} – ${masDias(lunes, 4).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
@@ -165,11 +173,33 @@ export function Entrevistas() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="titulo">Calendario de entrevistas <span className="font-normal text-gray-500">· {data.etapa.nombre}</span></h1>
+          {/* Etapa hecha en rondas: cada ronda tiene su propio calendario (en la ronda 2 están solo los que avanzaron en la 1). */}
+          {rondasEnCurso && !soloLectura && (
+            <p className="mt-1 text-sm text-gray-600">
+              Este año la etapa se hace en <strong>{rondas.length} {rondas.length === 1 ? 'ronda' : 'rondas'}</strong>.{' '}
+              <button className="text-sm font-medium text-gray-900 underline underline-offset-2 hover:text-gray-600" onClick={() => setVerRondas(true)}>
+                Cambiar rondas
+              </button>
+            </p>
+          )}
+          {rondas.length > 1 && (
+            <div className="my-2 inline-flex rounded-md border border-gray-200 bg-white p-0.5 text-sm" role="tablist" aria-label="Rondas de entrevistas">
+              {rondas.map((r) => (
+                <button key={r.id} role="tab" aria-selected={r.id === data.etapa.id} disabled={r.estado === 'PENDIENTE'}
+                  title={r.estado === 'PENDIENTE' ? 'Comienza al terminar la ronda anterior' : undefined}
+                  onClick={() => { verEtapa(r.id === actual?.id ? null : r.id); navegar(`/entrevistas/${r.id}`); }}
+                  className={`rounded px-3 py-1 disabled:cursor-default disabled:text-gray-300 ${r.id === data.etapa.id ? 'bg-gray-900 font-medium text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+                  Ronda {r.ronda}{r.estado === 'ACTIVA' && r.id !== data.etapa.id ? ' · en curso' : ''}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="text-sm text-gray-500">Haz clic en un bloque libre para agendar, o en una entrevista para cambiar su estado, moverla o comentar. También puedes <strong className="font-medium text-gray-700">arrastrar</strong> a un estudiante de «Por agendar» (o una entrevista ya agendada) hasta un bloque.</p>
         </div>
         <button className="btn-word" onClick={() => setVerPautas(true)}
           title="Elegir de qué estudiantes descargar la pauta de entrevista en Word"><Icono tipo="bajar" /> Descargar Word</button>
       </div>
+      {verRondas && <RondasEntrevista rondas={rondas} onCerrar={() => setVerRondas(false)} />}
       {verPautas && (
         <DescargarPautas etapaId={data.etapa.id} etapaNombre={data.etapa.nombre} bajadas={pautasBajadas}
           onBajadas={(claves) => setPautasBajadas((s) => new Set([...s, ...claves]))} onCerrar={() => setVerPautas(false)} />
@@ -402,6 +432,23 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
           <span className="label">Comentarios</span>
           <textarea rows={3} className="input" placeholder="Ej: viene con su apoderada; pidió cambiar al jueves" value={comentario} onChange={(ev) => setComentario(ev.target.value)} />
         </label>
+        {(e.entrevistas_anteriores ?? []).length > 0 && (
+          <div>
+            <span className="label">Entrevistas anteriores</span>
+            <ul className="space-y-1.5">
+              {e.entrevistas_anteriores.map((x, i) => (
+                <li key={i} className="rounded-md border border-gray-200 bg-gray-50 px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 text-gray-500">
+                    <span className="font-medium text-gray-700">{x.etapa}</span>
+                    {x.estado && <span className={`rounded border px-1.5 py-0.5 ${ESTADOS[x.estado].chip}`}>{ESTADOS[x.estado].texto}</span>}
+                    {x.fecha_hora && <span>{fecha(x.fecha_hora)}</span>}
+                  </div>
+                  <p className="mt-1 whitespace-pre-line text-gray-700">{x.comentario ?? <span className="text-gray-400">Sin comentarios.</span>}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {actual && <p className="text-xs text-gray-400">Última modificación: {fecha(actual.actualizado_en)}</p>}
       </div>
     </Modal>
@@ -496,6 +543,51 @@ function EditarHoras({ calendario, onCerrar }: { calendario: CalendarioEntrevist
         <input className="input" value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="10:00, 11:00, 12:00" />
       </label>
       <p className="mt-2 text-xs text-gray-500">{validas ? `Quedarían: ${horas.sort().join(' · ')}` : 'Escribe horas como 10:00 o 15:30.'}</p>
+    </Modal>
+  );
+}
+
+/**
+ * En cuántas rondas se hace la etapa de entrevistas este año. Por defecto son 2;
+ * solo se cambia mientras la etapa está en curso, y no se puede quitar una ronda
+ * que ya comenzó. A cada ronda llegan solo los que avanzan en la anterior.
+ */
+function RondasEntrevista({ rondas, onCerrar }: { rondas: Etapa[]; onCerrar: () => void }) {
+  const qc = useQueryClient();
+  const avisar = useAviso();
+  const [cantidad, setCantidad] = useState(rondas.length);
+  // No se puede bajar de la última ronda que ya comenzó.
+  const minimo = Math.max(1, ...rondas.map((r, i) => (r.estado !== 'PENDIENTE' || r.estudiantes > 0 ? i + 1 : 0)));
+  const guardar = useMutation({
+    mutationFn: () => api.put<Proceso>('/proceso/rondas-entrevista', { cantidad }),
+    onSuccess: (p) => {
+      qc.setQueryData(['proceso'], p);
+      ['avance', 'dashboard', 'entrevistas'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      avisar(cantidad === 1 ? 'La etapa queda en una sola ronda' : `La etapa queda en ${cantidad} rondas`);
+      onCerrar();
+    },
+    onError: (e: Error) => avisar(e.message, 'error'),
+  });
+  return (
+    <Modal titulo="Rondas de entrevistas" onCerrar={onCerrar} ancho="max-w-md"
+      pie={<>
+        <button className="btn-secundario" onClick={onCerrar}>Cancelar</button>
+        <button className="btn-primario" disabled={cantidad === rondas.length || guardar.isPending} onClick={() => guardar.mutate()}>Guardar</button>
+      </>}>
+      <p className="text-sm text-gray-600">
+        La etapa de entrevistas se repite en rondas: a cada ronda llegan solo los estudiantes que avanzan en la anterior.
+        Cada ronda tiene su propio calendario, sus resultados y sus avisos.
+      </p>
+      <div className="mt-4 flex gap-2" role="radiogroup" aria-label="Cantidad de rondas">
+        {[1, 2, 3, 4].map((n) => (
+          <button key={n} role="radio" aria-checked={cantidad === n} disabled={n < minimo} onClick={() => setCantidad(n)}
+            title={n < minimo ? 'No se puede quitar una ronda que ya comenzó' : undefined}
+            className={`flex-1 rounded-md border px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-40 ${cantidad === n ? 'border-gray-900 bg-gray-900 font-semibold text-white' : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'}`}>
+            {n} {n === 1 ? 'ronda' : 'rondas'}
+          </button>
+        ))}
+      </div>
+      <p className="mt-3 text-xs text-gray-500">Cada año parte con 2 rondas. Este cambio vale solo para el proceso en curso.</p>
     </Modal>
   );
 }

@@ -18,8 +18,36 @@ export function tipoEtapa(e: Pick<Etapa, 'clave' | 'orden'>): TipoEtapa {
   return 'GENERAL';
 }
 
-/** Nombre corto de una etapa de entrevista para botones: "Preselección N°2" → "Preselección", "Selección de becarios" → "Selección". */
-export const etiquetaEntrevista = (nombre: string) => nombre.replace(/^Preselección.*/i, 'Preselección').replace(/^Selección.*/i, 'Selección');
+/** Quita el " · Ronda N" del nombre de una etapa con rondas: "Preselección N°2 · Ronda 2" → "Preselección N°2". */
+export const nombreBase = (nombre: string) => nombre.replace(/\s*·\s*Ronda\s*\d+\s*$/i, '');
+
+/**
+ * Nombre corto de una etapa de entrevista para botones: "Preselección N°2" → "Preselección",
+ * "Preselección N°2 · Ronda 2" → "Preselección R2", "Selección de becarios" → "Selección".
+ */
+export const etiquetaEntrevista = (nombre: string) => {
+  const ronda = nombre.match(/·\s*Ronda\s*(\d+)\s*$/i)?.[1];
+  const corto = nombreBase(nombre).replace(/^Preselección.*/i, 'Preselección').replace(/^Selección.*/i, 'Selección');
+  return ronda ? `${corto} R${ronda}` : corto;
+};
+
+/** Una etapa tal como se ve en la barra: una etapa sola o las rondas de una misma etapa (ej. entrevistas ronda 1 y 2). */
+export interface GrupoEtapas { nombre: string; estado: Etapa['estado']; etapas: Etapa[] }
+
+/** Junta las rondas consecutivas de una misma etapa para mostrarlas como una sola en la barra. */
+export function agruparEtapas(etapas: Etapa[]): GrupoEtapas[] {
+  const grupos: Etapa[][] = [];
+  for (const e of etapas) {
+    const previo = grupos[grupos.length - 1];
+    if (e.ronda && previo?.[0].ronda && previo[0].clave === e.clave) previo.push(e);
+    else grupos.push([e]);
+  }
+  return grupos.map((g) => ({
+    etapas: g,
+    nombre: g[0].ronda ? nombreBase(g[0].nombre) : g[0].nombre,
+    estado: g.some((x) => x.estado === 'ACTIVA') ? 'ACTIVA' : g.every((x) => x.estado === 'CERRADA') ? 'CERRADA' : 'PENDIENTE',
+  }));
+}
 
 export interface ItemMenu { a: string; texto: string; /** Solo lo ve el equipo (no las cuentas de solo lectura). */ soloEquipo?: boolean }
 

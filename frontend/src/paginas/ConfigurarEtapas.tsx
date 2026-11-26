@@ -46,7 +46,7 @@ export function ConfigurarEtapas({ onCerrar }: { onCerrar: () => void }) {
 
   return (
     <Modal titulo="Configurar etapas" onCerrar={onCerrar} ancho="max-w-2xl">
-      <p className="mb-3 text-sm text-gray-500">Cada etapa tiene su propio cupo y sus propios requisitos (los requisitos se editan en la página de cada etapa).</p>
+      <p className="mb-3 text-sm text-gray-500">Cada etapa tiene su propio cupo y sus propios requisitos (los requisitos se editan en la página de cada etapa). La etapa de entrevistas se hace en 2 rondas por defecto; la cantidad se cambia desde esa etapa, cuando está en curso.</p>
       <table className="tabla mb-5">
         <thead><tr><th className="w-8">#</th><th>Nombre</th><th className="w-24">Cupo</th><th className="w-20 text-right">Estudiantes</th><th /></tr></thead>
         <tbody>
@@ -62,7 +62,8 @@ export function ConfigurarEtapas({ onCerrar }: { onCerrar: () => void }) {
                 <td className="text-right tabular-nums">{e.estudiantes}</td>
                 <td className="whitespace-nowrap text-right">
                   {sucio && <button className="btn-primario btn-chico" disabled={!c.nombre.trim()} onClick={() => guardar.mutate({ id: e.id, ...c })}>Guardar</button>}
-                  {!sucio && e.estado !== 'ACTIVA' && e.estudiantes === 0 && (
+                  {/* Las rondas de entrevistas no se eliminan aquí: se cambian desde la etapa de entrevistas. */}
+                  {!sucio && e.estado !== 'ACTIVA' && e.estudiantes === 0 && !e.ronda && (
                     <button className="text-xs text-gray-400 hover:text-red-700" onClick={() => setBorrando(e)}>Eliminar</button>
                   )}
                 </td>

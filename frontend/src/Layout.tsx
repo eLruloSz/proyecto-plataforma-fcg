@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Etapa, Proceso } from './api';
 import { useSesion } from './sesion';
 import { Modal, useAviso } from './ui';
-import { EtapaCtx, menuDeEtapa, useEtapa } from './etapa';
+import { agruparEtapas, EtapaCtx, menuDeEtapa, useEtapa } from './etapa';
 
 export function useProceso() {
   return useQuery({ queryKey: ['proceso'], queryFn: () => api.get<Proceso>('/proceso') });
@@ -20,6 +20,8 @@ const guardarVista = (id: string | null) => {
  * Barra de etapas: verde = terminada, amarillo = en curso, gris = pendiente.
  * Un clic en una etapa terminada la abre para consultarla (no retrocede el
  * proceso); un clic en la etapa en curso vuelve a ella.
+ * Las rondas de una misma etapa (ej. entrevistas ronda 1 y 2) se ven como una
+ * sola etapa, con sus rondas debajo.
  */
 function BarraEtapas() {
   const { data } = useProceso();
@@ -39,27 +41,51 @@ function BarraEtapas() {
     navegar('/');
   };
 
+  const grupos = agruparEtapas(data.etapas);
+  const pildora = {
+    CERRADA: 'border-green-600 bg-green-50 text-green-700',
+    ACTIVA: 'border-yellow-500 bg-yellow-100 text-yellow-800 font-semibold',
+    PENDIENTE: 'border-gray-300 bg-gray-50 text-gray-400',
+  };
+
   return (
     <ol className="flex items-center overflow-x-auto pb-1" aria-label="Etapas del proceso">
-      {data.etapas.map((e, i) => {
-        const mirando = consultando && vista?.id === e.id;
+      {grupos.map((g, i) => {
+        const conRondas = g.etapas.length > 1;
+        // Un clic en el círculo lleva a la ronda en curso o, si ya terminaron todas, a la última.
+        const destino = g.etapas.find((x) => x.estado === 'ACTIVA') ?? [...g.etapas].reverse().find((x) => x.estado !== 'PENDIENTE') ?? g.etapas[0];
+        const mirando = consultando && g.etapas.some((x) => x.id === vista?.id);
         return (
-          <li key={e.id} className="flex flex-1 items-center last:flex-none">
-            <button
-              onClick={() => ir(e)}
-              disabled={e.estado === 'PENDIENTE'}
-              title={e.estado === 'PENDIENTE' ? `${e.nombre}: comienza al terminar la etapa anterior`
-                : e.estado === 'CERRADA' ? `${e.nombre}: terminada (clic para consultarla)` : `${e.nombre}: etapa en curso`}
-              className="group flex min-w-[96px] flex-col items-center gap-1 disabled:cursor-default"
-              aria-current={e.estado === 'ACTIVA' ? 'step' : undefined}
-            >
-              <span className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-semibold transition ${e.estado !== 'PENDIENTE' ? 'group-hover:scale-110' : ''} ${estilo[e.estado]} ${mirando ? 'ring-4 ring-gray-300' : ''}`}>
-                {e.estado === 'CERRADA' ? '✓' : e.orden}
-              </span>
-              <span className={`max-w-[130px] text-center text-xs leading-tight ${texto[e.estado]} ${mirando ? 'underline underline-offset-2' : ''}`}>{e.nombre}</span>
-            </button>
-            {i < data.etapas.length - 1 && (
-              <span className={`mx-1 mb-5 h-0.5 min-w-[16px] flex-1 ${data.etapas[i + 1].estado === 'PENDIENTE' ? 'bg-gray-200' : 'bg-green-600'}`} />
+          <li key={g.etapas[0].id} className="flex flex-1 items-center last:flex-none">
+            <div className="flex min-w-[96px] flex-col items-center gap-1">
+              <button
+                onClick={() => ir(destino)}
+                disabled={g.estado === 'PENDIENTE'}
+                title={g.estado === 'PENDIENTE' ? `${g.nombre}: comienza al terminar la etapa anterior`
+                  : g.estado === 'CERRADA' ? `${g.nombre}: terminada (clic para consultarla)` : `${g.nombre}: etapa en curso`}
+                className="group flex flex-col items-center gap-1 disabled:cursor-default"
+                aria-current={g.estado === 'ACTIVA' ? 'step' : undefined}
+              >
+                <span className={`flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-semibold transition ${g.estado !== 'PENDIENTE' ? 'group-hover:scale-110' : ''} ${estilo[g.estado]} ${mirando ? 'ring-4 ring-gray-300' : ''}`}>
+                  {g.estado === 'CERRADA' ? '✓' : i + 1}
+                </span>
+                <span className={`max-w-[130px] text-center text-xs leading-tight ${texto[g.estado]} ${mirando && !conRondas ? 'underline underline-offset-2' : ''}`}>{g.nombre}</span>
+              </button>
+              {conRondas && (
+                <div className="flex gap-1" aria-label={`Rondas de ${g.nombre}`}>
+                  {g.etapas.map((r) => (
+                    <button key={r.id} onClick={() => ir(r)} disabled={r.estado === 'PENDIENTE'}
+                      title={`Ronda ${r.ronda}: ${r.estado === 'PENDIENTE' ? 'comienza al terminar la ronda anterior' : r.estado === 'CERRADA' ? 'terminada (clic para consultarla)' : 'en curso'}`}
+                      aria-current={r.estado === 'ACTIVA' ? 'step' : undefined}
+                      className={`rounded-full border px-1.5 text-[10px] leading-4 disabled:cursor-default ${pildora[r.estado]} ${consultando && vista?.id === r.id ? 'ring-2 ring-gray-300' : ''}`}>
+                      Ronda {r.ronda}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {i < grupos.length - 1 && (
+              <span className={`mx-1 mb-5 h-0.5 min-w-[16px] flex-1 ${grupos[i + 1].estado === 'PENDIENTE' && !grupos[i + 1].etapas.some((x) => x.estado !== 'PENDIENTE') ? 'bg-gray-200' : 'bg-green-600'}`} />
             )}
           </li>
         );

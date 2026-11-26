@@ -85,6 +85,8 @@ export interface EstadoLogoFirma { modo: 'PREDETERMINADO' | 'PERSONALIZADO' | 'N
 
 export interface Etapa {
   id: string; orden: number; nombre: string; descripcion: string | null; estado: 'PENDIENTE' | 'ACTIVA' | 'CERRADA'; clave: string | null;
+  /** N° de ronda cuando la etapa se hace más de una vez (entrevistas); null si tiene una sola. */
+  ronda: number | null;
   fecha_inicio: string | null; fecha_fin: string | null; cupo: number | null; estudiantes: number; requisitos: number;
 }
 export interface Proceso { id: string; nombre: string; anio: number; sufijo_id: string; ultimo_correlativo: number; etapas: Etapa[] }
@@ -317,6 +319,8 @@ export interface EstudianteAgenda {
   email: string | null; telefono: string | null; liceo_codigo: string; liceo: string;
   en_esta_etapa: boolean; resultado: 'PASA' | 'NO_PASA' | null; confirmado: boolean;
   entrevista: EntrevistaAgenda | null;
+  /** Entrevistas de etapas anteriores (ej. la ronda 1 al mirar la ronda 2). */
+  entrevistas_anteriores: { etapa: string; fecha_hora: string | null; estado: EstadoEntrevista; comentario: string | null }[];
 }
 /** Bloqueo de agenda: un día completo (hora null) o un bloque ("HH:MM"). */
 export interface BloqueoAgenda { id: string; fecha: string; hora: string | null; motivo: string }

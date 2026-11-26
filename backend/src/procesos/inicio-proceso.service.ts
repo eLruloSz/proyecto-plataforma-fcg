@@ -7,16 +7,21 @@ import { ResumenGeneracionService } from '../generaciones/resumen.service';
  * Etapas con que parte un proceso cuando no hay un año anterior del cual
  * copiarlas (según el documento de etapas 2026 del cliente).
  */
-const ETAPAS_POR_DEFECTO: { nombre: string; descripcion: string; clave?: string; cupo?: number; requisitos?: string[] }[] = [
+const ETAPAS_POR_DEFECTO: { nombre: string; descripcion: string; clave?: string; ronda?: number; cupo?: number; requisitos?: string[] }[] = [
   { nombre: 'Invitación a establecimientos', descripcion: 'Presentación a liceos, solicitud de nóminas y definición de invitados' },
   { nombre: 'Presentación de la beca', descripcion: 'Encuentro online con los invitados (3 fechas)', clave: 'ENCUENTRO' },
   {
     nombre: 'Preselección N°1', descripcion: 'Cuestionario, documentos y ranking: 60 a entrevista', clave: 'PRESELECCION', cupo: 60,
     requisitos: ['Formulario de postulación', 'Cartola RSH', 'Certificado de notas', 'Declaración de ingresos'],
   },
-  { nombre: 'Preselección N°2', descripcion: 'Entrevistas presenciales: 20 finalistas', clave: 'ENTREVISTA', cupo: 20 },
+  // La misma etapa de entrevistas se hace dos veces: la ronda 2 solo con los que avanzan en la ronda 1.
+  { nombre: 'Preselección N°2 · Ronda 1', descripcion: 'Entrevistas presenciales (primera ronda)', clave: 'ENTREVISTA', ronda: 1 },
+  { nombre: 'Preselección N°2 · Ronda 2', descripcion: 'Entrevistas presenciales (segunda ronda): 20 finalistas', clave: 'ENTREVISTA', ronda: 2, cupo: 20 },
   { nombre: 'Selección de becarios', descripcion: 'Entrevistas con comité y decisión final', clave: 'ENTREVISTA_COMITE', cupo: 10 },
 ];
+
+/** Clave de la etapa que por defecto se hace en 2 rondas. */
+const CLAVE_RONDAS = 'ENTREVISTA';
 
 const nombreProceso = (anio: number) => `Beca Carmen Goudie ${anio}`;
 
@@ -92,6 +97,7 @@ export class InicioProcesoService {
 
       const copiadas = base ? await this.copiarEtapas(em, base.id, p.id) : 0;
       if (!copiadas) await this.etapasPorDefecto(em, p.id);
+      else await this.asegurarRondasEntrevista(em, p.id);
 
       // Con base: participa si participó en el proceso base, o si el liceo no
       // estaba en ese proceso (se agregó después).
@@ -201,14 +207,15 @@ export class InicioProcesoService {
     if (otro) throw new ConflictException(`Ya existe un concurso del año ${anio}.`);
   }
 
-  /** Copia etapas (nombre, descripción, clave, cupo) y sus requisitos activos. Devuelve cuántas copió. */
+  /** Copia etapas (nombre, descripción, clave, ronda, cupo, horas de entrevista) y sus requisitos activos. Devuelve cuántas copió. */
   private async copiarEtapas(em: EntityManager, desdeId: string, haciaId: string): Promise<number> {
     const etapas = await em.query(
-      `SELECT id, orden, nombre, descripcion, clave, cupo FROM etapas WHERE proceso_id = $1 ORDER BY orden`, [desdeId]);
+      `SELECT id, orden, nombre, descripcion, clave, ronda, cupo, horas_entrevista FROM etapas WHERE proceso_id = $1 ORDER BY orden`, [desdeId]);
     for (const e of etapas) {
       const [nueva] = await em.query(
-        `INSERT INTO etapas (proceso_id, orden, nombre, descripcion, clave, cupo) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [haciaId, e.orden, e.nombre, e.descripcion, e.clave, e.cupo]);
+        `INSERT INTO etapas (proceso_id, orden, nombre, descripcion, clave, ronda, cupo, horas_entrevista)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+        [haciaId, e.orden, e.nombre, e.descripcion, e.clave, e.ronda, e.cupo, e.horas_entrevista]);
       await em.query(
         `INSERT INTO requisitos_etapa (etapa_id, nombre, orden)
          SELECT $1, nombre, orden FROM requisitos_etapa WHERE etapa_id = $2 AND activo ORDER BY orden`,
@@ -217,11 +224,36 @@ export class InicioProcesoService {
     return etapas.length;
   }
 
+  /**
+   * Por defecto la etapa de entrevistas se hace en 2 rondas. Si el año copiado
+   * la tenía en una sola, se divide en "Ronda 1" y "Ronda 2" (el cupo queda en
+   * la ronda 2). Se puede volver a una ronda eliminando una en Configurar etapas.
+   */
+  private async asegurarRondasEntrevista(em: EntityManager, procesoId: string) {
+    const entrevistas = await em.query(
+      `SELECT id, orden, nombre, descripcion, cupo, horas_entrevista FROM etapas WHERE proceso_id = $1 AND clave = $2 ORDER BY orden`,
+      [procesoId, CLAVE_RONDAS]);
+    if (entrevistas.length !== 1) return;
+    const e = entrevistas[0];
+    const base = e.nombre.replace(/\s*·\s*Ronda\s*\d+\s*$/i, '');
+    await em.query(`SET CONSTRAINTS ux_etapas_orden DEFERRED`);
+    await em.query(`UPDATE etapas SET orden = orden + 1 WHERE proceso_id = $1 AND orden > $2`, [procesoId, e.orden]);
+    await em.query(`UPDATE etapas SET ronda = 1, nombre = $2, cupo = NULL WHERE id = $1`, [e.id, `${base} · Ronda 1`]);
+    const [nueva] = await em.query(
+      `INSERT INTO etapas (proceso_id, orden, nombre, descripcion, clave, ronda, cupo, horas_entrevista)
+       VALUES ($1, $2, $3, $4, $5, 2, $6, $7) RETURNING id`,
+      [procesoId, e.orden + 1, `${base} · Ronda 2`, e.descripcion, CLAVE_RONDAS, e.cupo, e.horas_entrevista]);
+    await em.query(
+      `INSERT INTO requisitos_etapa (etapa_id, nombre, orden)
+       SELECT $1, nombre, orden FROM requisitos_etapa WHERE etapa_id = $2 AND activo ORDER BY orden`,
+      [nueva.id, e.id]);
+  }
+
   private async etapasPorDefecto(em: EntityManager, procesoId: string) {
     for (const [i, e] of ETAPAS_POR_DEFECTO.entries()) {
       const [nueva] = await em.query(
-        `INSERT INTO etapas (proceso_id, orden, nombre, descripcion, clave, cupo) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-        [procesoId, i + 1, e.nombre, e.descripcion, e.clave ?? null, e.cupo ?? null]);
+        `INSERT INTO etapas (proceso_id, orden, nombre, descripcion, clave, ronda, cupo) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+        [procesoId, i + 1, e.nombre, e.descripcion, e.clave ?? null, e.ronda ?? null, e.cupo ?? null]);
       for (const [j, r] of (e.requisitos ?? []).entries()) {
         await em.query(`INSERT INTO requisitos_etapa (etapa_id, nombre, orden) VALUES ($1, $2, $3)`, [nueva.id, r, j + 1]);
       }

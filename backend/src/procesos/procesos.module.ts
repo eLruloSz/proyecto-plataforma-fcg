@@ -36,11 +36,20 @@ class NuevaEtapaDto {
   @IsUUID() despuesDe: string;
   @IsOptional() @IsInt() @Min(1) cupo?: number;
 }
+class RondasDto {
+  @IsInt({ message: 'La cantidad de rondas debe ser un número.' }) @Min(1) @Max(5) cantidad: number;
+}
 class EditarEtapaDto {
   @IsOptional() @IsString() @MinLength(1) @MaxLength(150) nombre?: string;
   @IsOptional() @IsString() @MaxLength(1000) descripcion?: string;
   @IsOptional() @ValidateIf((o) => o.cupo !== null) @IsInt() @Min(1) cupo?: number | null;
 }
+
+/** Quita el " · Ronda N" del nombre de una etapa con rondas. */
+export const nombreBase = (nombre: string) => nombre.replace(/\s*·\s*Ronda\s*\d+\s*$/i, '');
+
+/** Clave de la etapa que se hace en rondas (la misma etapa más de una vez; por defecto, 2). */
+const CLAVE_RONDAS = 'ENTREVISTA';
 
 @Injectable()
 export class ProcesosService {
@@ -53,7 +62,7 @@ export class ProcesosService {
   async procesoActual() {
     const p = await this.actual.obtener();
     const etapas = await this.ds.query(
-      `SELECT e.id, e.orden, e.nombre, e.descripcion, e.estado, e.clave, e.fecha_inicio, e.fecha_fin, e.cupo,
+      `SELECT e.id, e.orden, e.nombre, e.descripcion, e.estado, e.clave, e.ronda, e.fecha_inicio, e.fecha_fin, e.cupo,
               (SELECT COUNT(*)::int FROM postulaciones p WHERE p.etapa_id = e.id
                  AND p.estado NOT IN ('NO_CONTINUA', 'DESISTIO')) AS estudiantes,
               (SELECT COUNT(*)::int FROM requisitos_etapa r WHERE r.etapa_id = e.id AND r.activo) AS requisitos
@@ -122,6 +131,74 @@ export class ProcesosService {
     return this.procesoActual();
   }
 
+  /**
+   * Cambia en cuántas rondas se hace la etapa de entrevistas este año (por
+   * defecto, 2). Solo mientras esa etapa está en curso: se agregan rondas al
+   * final o se quitan las últimas, siempre que no hayan comenzado. La ronda
+   * siguiente recibe solo a los que avanzan en la anterior. Con una sola ronda,
+   * la etapa deja de llamarse "Ronda".
+   */
+  async cambiarRondas(cantidad: number, usuarioId: string) {
+    const p = await this.actual.obtener();
+    await this.ds.transaction(async (em) => {
+      const rondas = await em.query(
+        `SELECT e.id, e.orden, e.nombre, e.descripcion, e.estado, e.cupo, e.horas_entrevista,
+                (SELECT COUNT(*) FROM postulaciones x WHERE x.etapa_id = e.id)::int
+                  + (SELECT COUNT(*) FROM resultados_etapa r WHERE r.etapa_id = e.id)::int
+                  + (SELECT COUNT(*) FROM entrevistas en WHERE en.etapa_id = e.id)::int AS uso
+           FROM etapas e WHERE e.proceso_id = $1 AND e.clave = $2 ORDER BY e.orden`,
+        [p.id, CLAVE_RONDAS]);
+      if (!rondas.length) throw new NotFoundException('El proceso no tiene etapa de entrevistas.');
+      if (!rondas.some((r: any) => r.estado === 'ACTIVA')) {
+        throw new ConflictException('Las rondas solo se pueden cambiar mientras la etapa de entrevistas está en curso.');
+      }
+      const base = nombreBase(rondas[0].nombre);
+      await em.query(`SET CONSTRAINTS ux_etapas_orden DEFERRED`);
+
+      if (cantidad < rondas.length) {
+        const sobran = rondas.slice(cantidad);
+        const iniciada = sobran.find((r: any) => r.estado !== 'PENDIENTE' || r.uso > 0);
+        if (iniciada) throw new ConflictException(`No se puede quitar la ${iniciada.nombre}: ya comenzó o tiene estudiantes.`);
+        // El cupo final (ej. 20 finalistas) pasa a la nueva última ronda si esta no tiene uno.
+        const cupoFinal = sobran[sobran.length - 1].cupo;
+        await em.query(`DELETE FROM etapas WHERE id = ANY($1::uuid[])`, [sobran.map((r: any) => r.id)]);
+        await em.query(
+          `UPDATE etapas SET orden = orden - $3 WHERE proceso_id = $1 AND orden > $2`,
+          [p.id, sobran[0].orden, sobran.length]);
+        if (cupoFinal) await em.query(`UPDATE etapas SET cupo = COALESCE(cupo, $2) WHERE id = $1`, [rondas[cantidad - 1].id, cupoFinal]);
+      } else {
+        const ultima = rondas[rondas.length - 1];
+        const nuevas = cantidad - rondas.length;
+        await em.query(`UPDATE etapas SET orden = orden + $3 WHERE proceso_id = $1 AND orden > $2`, [p.id, ultima.orden, nuevas]);
+        for (let k = 1; k <= nuevas; k++) {
+          await em.query(
+            `INSERT INTO etapas (proceso_id, orden, nombre, descripcion, estado, clave, ronda, horas_entrevista)
+             VALUES ($1, $2, $3, $4, 'PENDIENTE', $5, $6, $7)`,
+            [p.id, ultima.orden + k, `${base} · Ronda ${rondas.length + k}`, ultima.descripcion, CLAVE_RONDAS,
+              100 + rondas.length + k, ultima.horas_entrevista]);
+        }
+        // El cupo final (ej. 20 finalistas) pasa a la nueva última ronda.
+        if (ultima.cupo) {
+          await em.query(`UPDATE etapas SET cupo = NULL WHERE id = $1`, [ultima.id]);
+          await em.query(`UPDATE etapas SET cupo = $3 WHERE proceso_id = $1 AND orden = $2`, [p.id, ultima.orden + nuevas, ultima.cupo]);
+        }
+      }
+
+      // Numeración y nombres finales ("Ronda 1", "Ronda 2"…; sin "Ronda" si queda una sola).
+      await em.query(`UPDATE etapas SET ronda = COALESCE(ronda, 0) + 200 WHERE proceso_id = $1 AND clave = $2`, [p.id, CLAVE_RONDAS]);
+      await em.query(
+        `WITH x AS (SELECT id, ROW_NUMBER() OVER (ORDER BY orden) AS n, COUNT(*) OVER () AS total
+                      FROM etapas WHERE proceso_id = $1 AND clave = $2)
+         UPDATE etapas t SET
+           ronda = CASE WHEN x.total > 1 THEN x.n END,
+           nombre = $3 || CASE WHEN x.total > 1 THEN ' · Ronda ' || x.n ELSE '' END
+         FROM x WHERE x.id = t.id`,
+        [p.id, CLAVE_RONDAS, base]);
+    });
+    await this.auditoria.registrar(usuarioId, 'CAMBIAR_RONDAS', 'procesos', p.id, { cantidad });
+    return this.procesoActual();
+  }
+
   async editarEtapa(id: string, dto: EditarEtapaDto, usuarioId: string) {
     const p = await this.actual.obtener();
     const [e] = await this.ds.query(`SELECT 1 FROM etapas WHERE id = $1 AND proceso_id = $2`, [id, p.id]);
@@ -140,13 +217,14 @@ export class ProcesosService {
     const p = await this.actual.obtener();
     await this.ds.transaction(async (em) => {
       const [e] = await em.query(
-        `SELECT e.orden, e.estado,
+        `SELECT e.orden, e.estado, e.clave, e.ronda,
                 (SELECT COUNT(*) FROM postulaciones x WHERE x.etapa_id = e.id)::int AS estudiantes,
                 (SELECT COUNT(*) FROM resultados_etapa r WHERE r.etapa_id = e.id)::int AS resultados,
                 (SELECT COUNT(*) FROM etapas o WHERE o.proceso_id = e.proceso_id)::int AS total
            FROM etapas e WHERE e.id = $1 AND e.proceso_id = $2`, [id, p.id]);
       if (!e) throw new NotFoundException('Etapa no encontrada.');
       if (e.estado === 'ACTIVA') throw new ConflictException('No se puede eliminar la etapa activa.');
+      if (e.ronda) throw new ConflictException('Las rondas de entrevistas se cambian desde la etapa de entrevistas, mientras está en curso.');
       if (e.estudiantes || e.resultados) throw new ConflictException('La etapa tiene estudiantes o resultados registrados; no se puede eliminar.');
       if (e.total <= 1) throw new ConflictException('El proceso debe tener al menos una etapa.');
       await em.query(`SET CONSTRAINTS ux_etapas_orden DEFERRED`);
@@ -223,6 +301,12 @@ export class ProcesosController {
   @Patch('etapas/:id')
   editarEtapa(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EditarEtapaDto, @Usuario() u: UsuarioSesion) {
     return this.svc.editarEtapa(id, dto, u.id);
+  }
+
+  /** En cuántas rondas se hace la etapa de entrevistas (solo mientras está en curso). */
+  @Put('rondas-entrevista')
+  cambiarRondas(@Body() dto: RondasDto, @Usuario() u: UsuarioSesion) {
+    return this.svc.cambiarRondas(dto.cantidad, u.id);
   }
 
   @Delete('etapas/:id')
