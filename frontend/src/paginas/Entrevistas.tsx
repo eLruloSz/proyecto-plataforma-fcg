@@ -68,7 +68,7 @@ export function Entrevistas() {
   });
   // Semana que se está mirando (se recuerda por etapa: al cambiar de etapa se vuelve a calcular).
   const [semanaSel, setSemanaSel] = useState<{ etapa: string; lunes: Date } | null>(null);
-  const semana = semanaSel?.etapa === etapaId ? semanaSel.lunes : null;
+  const semana = semanaSel && semanaSel.etapa === etapaId ? semanaSel.lunes : null;
   // Ventana "Descargar Word" y cuáles pautas ya se descargaron (solo como aviso; se pueden bajar de nuevo).
   const [verPautas, setVerPautas] = useState(false);
   const [pautasBajadas, setPautasBajadas] = useState<Set<string>>(new Set());
