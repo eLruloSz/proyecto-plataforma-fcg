@@ -20,6 +20,16 @@ Ese link es lo único que necesitan. Entran con `coordinacion@fcg.cl` / `Demo123
 ## Detener
 - Windows: `.\demo\detener-demo.ps1`  ·  Linux/Mac: `./demo/detener-demo.sh`
 
+## Botón "Reiniciar datos de la demo"
+Aparece abajo en el menú (solo para usuarios del Equipo) y un aviso amarillo arriba. Pide escribir `REINICIAR`.
+- Vuelve los datos al estado guardado como base. La base se guarda sola la primera vez que arranca la demo.
+- Si dejas la demo con datos listos (p. ej. cargaste nóminas), usa en ese mismo cuadro
+  "Guardar estado actual como base" (pide escribir `GUARDAR`): desde ahí "Reiniciar" vuelve a ese punto.
+- No toca la estructura de la BD ni los archivos subidos (logo/firma), solo los datos.
+- Seguridad: existe **solo** si el backend arranca con `DEMO_MODE=true`, que únicamente está en
+  `demo/docker-compose.demo.yml`. En el compose normal y en producción no se carga el módulo (404)
+  y el botón no se dibuja. **Nunca definas `DEMO_MODE` en producción.**
+
 ## Importante
 - **El link cambia cada vez que reinicias el túnel** (`restart` del PC o `iniciar` de nuevo).
   Si solo cierras y abres Docker, mira el link nuevo con: `docker logs becas-tunel`.

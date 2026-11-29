@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Etapa, Proceso } from './api';
 import { useSesion } from './sesion';
+import { BannerDemo, BotonDemo } from './DemoReinicio';
 import { Modal, useAviso } from './ui';
 import { agruparEtapas, EtapaCtx, menuDeEtapa, useEtapa } from './etapa';
 
@@ -209,6 +210,7 @@ export function Layout() {
               Concursos anteriores
             </NavLink>
           </div>
+          <BotonDemo />
           <div className="border-t border-gray-200 p-3 text-xs">
             <NavLink to="/perfil" className="block truncate font-medium text-gray-800 hover:underline">{usuario?.nombre}</NavLink>
             <div className="truncate text-gray-500">{usuario?.email}</div>
@@ -221,6 +223,7 @@ export function Layout() {
         </aside>
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="border-b border-gray-200 bg-white/80 px-6 py-3 backdrop-blur-sm"><BarraEtapas /></div>
+          <BannerDemo />
           <AvisoSoloLectura />
           <AvisoConsulta />
           <div className="min-h-0 flex-1 overflow-y-auto p-6"><Outlet /></div>

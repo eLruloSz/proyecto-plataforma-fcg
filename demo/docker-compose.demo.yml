@@ -16,4 +16,6 @@ services:
   # Para la demo se puede poner un secreto propio (opcional, ver LEEME-DEMO.md).
   backend:
     environment:
+      # Activa los endpoints de reinicio de datos. NUNCA definir esto en producción.
+      DEMO_MODE: "true"
       JWT_SECRET: ${DEMO_JWT_SECRET:-cambia-esto-por-un-secreto-largo-de-al-menos-32-caracteres}

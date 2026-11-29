@@ -22,6 +22,7 @@ import { UsuariosModule } from './usuarios/usuarios.module';
 import { ExportacionModule } from './exportacion/exportacion.module';
 import { SeleccionModule } from './seleccion/seleccion.module';
 import { CartolasModule } from './cartolas/cartolas.module';
+import { DemoModule, modoDemoActivo } from './demo/demo.module';
 
 /**
  * TLS hacia PostgreSQL. Se valida siempre el certificado del servidor
@@ -66,6 +67,8 @@ function opcionesSsl(cfg: ConfigService) {
     ExportacionModule,
     SeleccionModule,
     CartolasModule,
+    // Solo con DEMO_MODE=true (demo/docker-compose.demo.yml). En la versión original no se carga.
+    ...(modoDemoActivo() ? [DemoModule] : []),
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
