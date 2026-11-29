@@ -1,0 +1,19 @@
+# Se usa JUNTO con el docker-compose.yml del proyecto (que no se modifica):
+#   docker compose --profile app --profile demo -f docker-compose.yml -f demo/docker-compose.demo.yml up -d --build
+# o simplemente ejecutando demo/iniciar-demo.ps1 (Windows) / demo/iniciar-demo.sh (Linux/Mac).
+#
+# Agrega un túnel de Cloudflare que publica SOLO el frontend (puerto 80 del contenedor,
+# que ya reenvía /api al backend). La base de datos y Mailpit NO quedan expuestos.
+services:
+  tunel:
+    profiles: ["demo"]
+    image: cloudflare/cloudflared:latest
+    container_name: becas-tunel
+    restart: unless-stopped
+    depends_on: [frontend]
+    command: tunnel --no-autoupdate --url http://frontend:80
+
+  # Para la demo se puede poner un secreto propio (opcional, ver LEEME-DEMO.md).
+  backend:
+    environment:
+      JWT_SECRET: ${DEMO_JWT_SECRET:-cambia-esto-por-un-secreto-largo-de-al-menos-32-caracteres}
