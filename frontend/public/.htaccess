@@ -1,0 +1,23 @@
+# Configuración de Apache (hosting de la fundación) para el frontend.
+# Vite copia este archivo tal cual a dist/, así que se sube junto con el resto.
+
+RewriteEngine On
+
+# 1) Forzar HTTPS: si alguien entra por http://, se le redirige a https://
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# 2) Rutas de React Router (/etapas, /ranking, ...): no existen como archivos en
+#    el servidor. Si lo pedido no es un archivo ni una carpeta real, se entrega
+#    index.html y React muestra la página que corresponde.
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.html [L]
+
+# 3) Que el navegador siempre pida index.html de nuevo, para que vea la versión
+#    recién subida. Los .js y .css llevan un código en el nombre y sí se guardan.
+<IfModule mod_headers.c>
+  <FilesMatch "^index\.html$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
