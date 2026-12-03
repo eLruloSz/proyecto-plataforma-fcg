@@ -386,8 +386,14 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
                       <span className="block truncate">{d.liceo}</span>
                       <span className="block truncate text-xs text-gray-500">{d.nombre}{d.cargo ? ` (${d.cargo})` : ''} · {d.email}</span>
                     </span>
-                    <button type="button" className="text-xs text-gray-400 hover:text-gray-900" onClick={(e) => { e.preventDefault(); setVerEjemplo(aEnviar.findIndex((x) => x.clave === d.clave)); }}
-                      disabled={excluir.has(d.clave)}>{ejemplo?.clave === d.clave ? 'viendo' : 'ver'}</button>
+                    {/* Muestra a la derecha cómo le llega el correo a este destinatario. */}
+                    <button type="button" title="Ver cómo le llega el correo"
+                      className={`mt-0.5 flex-shrink-0 rounded-md border px-2 py-0.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40 ${
+                        ejemplo?.clave === d.clave
+                          ? 'border-marca-700 bg-marca-700 text-white'
+                          : 'border-marca-200 bg-white text-marca-800 hover:bg-marca-50'}`}
+                      onClick={(e) => { e.preventDefault(); setVerEjemplo(aEnviar.findIndex((x) => x.clave === d.clave)); }}
+                      disabled={excluir.has(d.clave)}>{ejemplo?.clave === d.clave ? '👁 Viendo' : 'Ver correo'}</button>
                   </label>
                 ))}
               </div>

@@ -6,6 +6,7 @@ import { useEtapa } from '../etapa';
 import { Caja, Cargando, ErrorCarga, EtiquetaParticipacion, fecha, Vacio } from '../ui';
 import { TerminarEtapa } from './TerminarEtapa';
 import { SeguimientoInicio } from './SeguimientoCompacto';
+import { Tareas, usePanelTareas } from './TareasEtapa';
 
 function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; detalle?: string; tono?: string }) {
   return (
@@ -14,65 +15,6 @@ function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; 
       <div className="mt-1 text-xs text-gray-500">{texto}</div>
       {detalle && <div className="mt-0.5 text-xs text-gray-400">{detalle}</div>}
     </div>
-  );
-}
-
-/**
- * Checklist de lo que hay que hacer en la etapa, en formato compacto: va en
- * una columna angosta a la derecha (arriba en pantallas chicas). Cada fila
- * lleva directo a donde se hace la tarea.
- */
-function Tareas({ t, consultando, onTerminar }: { t: TareasEtapa; consultando: boolean; onTerminar: () => void }) {
-  const hechas = t.tareas.filter((x) => x.hecha).length;
-  return (
-    <section className="tarjeta overflow-hidden" aria-label="Tareas de la etapa">
-      <div className="px-4 pb-3 pt-3.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="subtitulo">{consultando ? 'Tareas de esta etapa' : 'Qué hacer ahora'}</h2>
-          <span className="text-xs tabular-nums text-gray-500">{hechas}/{t.tareas.length}</span>
-        </div>
-        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100" role="progressbar" aria-valuenow={hechas} aria-valuemax={t.tareas.length}>
-          <div className="h-full rounded-full bg-green-600 transition-all" style={{ width: `${(hechas / Math.max(1, t.tareas.length)) * 100}%` }} />
-        </div>
-      </div>
-      <ol className="border-t border-gray-100">
-        {t.tareas.map((x, i) => {
-          const contenido = (
-            <>
-              <span className={`mt-px flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[10px] font-semibold ${x.hecha ? 'bg-green-600 text-white' : 'border-[1.5px] border-gray-300 text-gray-500'}`}>
-                {x.hecha ? '✓' : i + 1}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={`block text-sm leading-snug ${x.hecha ? 'text-gray-400 line-through decoration-gray-300' : 'text-gray-900'}`}>{x.titulo}</span>
-                {!x.hecha && <span className="block text-xs text-gray-500">{x.detalle}</span>}
-              </span>
-              {x.accion && <span className="mt-px text-sm text-gray-300 transition-colors group-hover:text-marca-700" aria-hidden="true">→</span>}
-            </>
-          );
-          const clase = 'group flex items-start gap-2.5 px-4 py-2';
-          return (
-            <li key={x.clave}>
-              {x.accion
-                ? <Link to={x.accion.ruta} title={x.accion.texto} className={`${clase} hover:bg-gray-50`}>{contenido}</Link>
-                : <div className={clase}>{contenido}</div>}
-            </li>
-          );
-        })}
-      </ol>
-      {!consultando && (
-        <div className={`space-y-2 border-t px-4 py-3 ${t.lista ? 'border-green-200 bg-green-50' : 'border-gray-100 bg-gray-50/60'}`}>
-          <p className={`text-xs ${t.lista ? 'font-medium text-green-800' : 'text-gray-500'}`}>
-            {t.lista
-              ? (t.siguiente ? 'Todo listo para avanzar a la etapa siguiente.' : 'Todo listo: es la última etapa.')
-              : 'Cuando termines estas tareas, avanza a la etapa siguiente.'}
-          </p>
-          <button className={`w-full ${t.lista ? 'btn-primario' : 'btn-secundario btn-chico'}`} onClick={onTerminar}
-            title={t.siguiente ? `Terminar etapa y pasar a ${t.siguiente.nombre}` : undefined}>
-            {t.siguiente ? `Pasar a ${t.siguiente.nombre}` : 'Terminar la última etapa y cerrar el concurso'}
-          </button>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -201,6 +143,7 @@ function DatosInvitacion({ data }: { data: D }) {
  */
 export function Dashboard() {
   const { vista, consultando } = useEtapa();
+  const { fijo } = usePanelTareas();
   const [terminando, setTerminando] = useState(false);
   const { data, isLoading, error } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<D>('/dashboard') });
   const { data: t, error: errorT } = useQuery({
@@ -221,11 +164,14 @@ export function Dashboard() {
         {t.etapa.descripcion && <p className="text-sm text-gray-500">{t.etapa.descripcion}</p>}
       </div>
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+      {/* Si el cuadro de tareas está fijado, ya se ve en el panel del costado (en todas las páginas). */}
+      <div className={`grid items-start gap-6 ${fijo ? '' : 'xl:grid-cols-[minmax(0,1fr)_19rem]'}`}>
         {/* Primero en el código para que en pantallas angostas quede arriba. */}
-        <aside className="xl:sticky xl:top-0 xl:col-start-2 xl:row-start-1">
-          <Tareas t={t} consultando={consultando} onTerminar={() => setTerminando(true)} />
-        </aside>
+        {!fijo && (
+          <aside className="xl:sticky xl:top-0 xl:col-start-2 xl:row-start-1">
+            <Tareas t={t} consultando={consultando} onTerminar={() => setTerminando(true)} />
+          </aside>
+        )}
 
         <div className="min-w-0 space-y-8 xl:col-start-1 xl:row-start-1">
           {data.rebotados > 0 && (
