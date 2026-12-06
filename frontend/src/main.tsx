@@ -13,6 +13,7 @@ import { Dashboard } from './paginas/Dashboard';
 import { Liceos } from './paginas/Liceos';
 import { DetalleLiceo } from './paginas/DetalleLiceo';
 import { Seguimiento } from './paginas/Seguimiento';
+import { AvanceProceso } from './paginas/AvanceProceso';
 import { Invitados } from './paginas/Invitados';
 import { Comunicacion } from './paginas/Comunicacion';
 import { DetalleEnvio } from './paginas/DetalleEnvio';
@@ -32,23 +33,21 @@ const cliente = new QueryClient({
 function Rutas() {
   const { usuario, cargando, soloLectura } = useSesion();
   const inicio = useInicio(!!usuario);
-  // Enlace de invitación o de "¿Olvidaste tu contraseña?" (con o sin sesión iniciada).
   if (window.location.pathname === '/acceso') return <Acceso />;
   if (cargando) return <Cargando />;
   if (!usuario) return <Login />;
-  // Sin proceso activo solo se muestra la pantalla para iniciarlo.
   if (inicio.isLoading) return <Cargando />;
   if (inicio.error || !inicio.data) return <div className="p-6"><ErrorCarga error={inicio.error} /></div>;
   if (!inicio.data.activo) return <PantallaInicio inicio={inicio.data} />;
   return (
     <Routes>
-      {/* Pantalla de inicio (sin el menú), a la que se llega desde "Beca Carmen Goudie". */}
       <Route path="inicio/*" element={<PantallaInicio inicio={inicio.data} />} />
       <Route element={<Layout />}>
         <Route index element={<Dashboard />} />
         <Route path="liceos" element={<Liceos />} />
         <Route path="liceos/:id" element={<DetalleLiceo />} />
         <Route path="seguimiento" element={<Seguimiento />} />
+        <Route path="avance-proceso" element={<AvanceProceso />} />
         <Route path="invitados" element={<Invitados />} />
         <Route path="comunicacion" element={<Comunicacion />} />
         <Route path="comunicacion/envios/:id" element={<DetalleEnvio />} />
