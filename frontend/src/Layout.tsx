@@ -16,13 +16,6 @@ const guardarVista = (id: string | null) => {
   try { if (id) sessionStorage.setItem(CLAVE_VISTA, id); else sessionStorage.removeItem(CLAVE_VISTA); } catch { /* sin almacenamiento */ }
 };
 
-/**
- * Barra de etapas: verde = terminada, amarillo = en curso, gris = pendiente.
- * Un clic en una etapa terminada la abre para consultarla (no retrocede el
- * proceso); un clic en la etapa en curso vuelve a ella.
- * Las rondas de una misma etapa (ej. entrevistas ronda 1 y 2) se ven como una
- * sola etapa, con sus rondas debajo.
- */
 function BarraEtapas() {
   const { data } = useProceso();
   const { vista, consultando, verEtapa } = useEtapa();
@@ -52,7 +45,6 @@ function BarraEtapas() {
     <ol className="flex items-center overflow-x-auto pb-1" aria-label="Etapas del proceso">
       {grupos.map((g, i) => {
         const conRondas = g.etapas.length > 1;
-        // Un clic en el círculo lleva a la ronda en curso o, si ya terminaron todas, a la última.
         const destino = g.etapas.find((x) => x.estado === 'ACTIVA') ?? [...g.etapas].reverse().find((x) => x.estado !== 'PENDIENTE') ?? g.etapas[0];
         const mirando = consultando && g.etapas.some((x) => x.id === vista?.id);
         return (
@@ -94,7 +86,6 @@ function BarraEtapas() {
   );
 }
 
-/** Aviso mientras se consulta una etapa que no es la que está en curso. */
 function AvisoConsulta() {
   const { actual, vista, consultando, verEtapa } = useEtapa();
   const qc = useQueryClient();
@@ -144,7 +135,6 @@ function AvisoConsulta() {
   );
 }
 
-/** Recordatorio para las cuentas de solo lectura (el backend igual bloquea cualquier cambio). */
 function AvisoSoloLectura() {
   const { soloLectura } = useSesion();
   if (!soloLectura) return null;
@@ -177,8 +167,6 @@ export function Layout() {
 
   return (
     <EtapaCtx.Provider value={contexto}>
-      {/* Alto fijo de pantalla: solo se desplaza el contenido; el menú y la barra
-          de etapas quedan quietos (y lo "sticky" de las páginas funciona). */}
       <div className="flex h-screen overflow-hidden">
         <aside className="flex w-56 flex-shrink-0 flex-col overflow-y-auto border-r border-gray-200 bg-gray-50/70 backdrop-blur-sm">
           <Link to="/inicio" title="Ir a la pantalla de inicio (concurso en curso y concursos anteriores)"
@@ -186,24 +174,41 @@ export function Layout() {
             <img src="/logo-fcg.png" alt="Fundación Carmen Goudie" className="w-36 transition-opacity group-hover:opacity-80" />
             <div className="mt-1 text-xs text-gray-500">{proceso?.nombre ?? 'Sistema de gestión'}</div>
           </Link>
+
           <nav className="flex-1 p-2">
-            <NavLink to="/" end className={enlace}>Inicio</NavLink>
             {vista && (
-              <div className="mt-3">
+              <div className="mt-1">
                 <div className={`px-3 pb-1 text-[11px] font-semibold uppercase tracking-wide ${consultando ? 'text-amber-700' : 'text-gray-400'}`}>
                   Etapa {vista.orden} · {consultando ? 'consulta' : 'en curso'}
                 </div>
                 <div className="px-3 pb-1.5 text-xs leading-tight text-gray-600">{vista.nombre}</div>
                 <div className="space-y-0.5">
-                  {menuDeEtapa(vista).filter((m) => !(m.soloEquipo && soloLectura)).map((m) => <NavLink key={m.a} to={m.a} className={enlace}>{m.texto}</NavLink>)}
+                  <NavLink to="/" end className={enlace}>
+                    Tareas y estadísticas de esta etapa
+                  </NavLink>
+                  {menuDeEtapa(vista)
+                    .filter((m) => !(m.soloEquipo && soloLectura))
+                    .map((m, idx) => (
+                      <NavLink key={m.a} to={m.a} className={enlace}>
+                        {vista.orden}.{idx + 1} {m.texto}
+                      </NavLink>
+                    ))}
                 </div>
               </div>
             )}
-            <div className="mt-3 space-y-0.5 border-t border-gray-200 pt-3">
-              <NavLink to="/comunicacion" className={enlace}>Comunicación</NavLink>
-              <NavLink to="/seguimiento" className={enlace}>Seguimiento por liceo</NavLink>
+
+            <div className="mt-4 border-t border-gray-200 pt-3">
+              <div className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                Menú general
+              </div>
+              <div className="space-y-0.5">
+                <NavLink to="/comunicacion" className={enlace}>Comunicación</NavLink>
+                <NavLink to="/seguimiento" className={enlace}>Seguimiento por liceo</NavLink>
+                <NavLink to="/avance-proceso" className={enlace}>Avance del proceso</NavLink>
+              </div>
             </div>
           </nav>
+
           <div className="px-2 pb-2">
             <NavLink to="/generaciones" className={({ isActive }) => `block rounded-md px-3 py-1.5 text-xs ${isActive ? 'font-semibold text-gray-900' : 'text-gray-500 hover:bg-gray-100'}`}>
               Concursos anteriores
@@ -219,6 +224,7 @@ export function Layout() {
             </div>
           </div>
         </aside>
+
         <main className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="border-b border-gray-200 bg-white/80 px-6 py-3 backdrop-blur-sm"><BarraEtapas /></div>
           <AvisoSoloLectura />

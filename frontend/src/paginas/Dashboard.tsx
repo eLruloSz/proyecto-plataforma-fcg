@@ -17,11 +17,6 @@ function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; 
   );
 }
 
-/**
- * Checklist de lo que hay que hacer en la etapa, en formato compacto: va en
- * una columna angosta a la derecha (arriba en pantallas chicas). Cada fila
- * lleva directo a donde se hace la tarea.
- */
 function Tareas({ t, consultando, onTerminar }: { t: TareasEtapa; consultando: boolean; onTerminar: () => void }) {
   const hechas = t.tareas.filter((x) => x.hecha).length;
   return (
@@ -99,48 +94,6 @@ function CorreosPendientes({ data }: { data: D }) {
   );
 }
 
-function AvanceProceso({ data }: { data: D }) {
-  const e = data.embudo;
-  const max = Math.max(1, e.invitados, ...data.porEtapa.map((x) => x.llegaron));
-  return (
-    <div className="tarjeta p-4">
-      <div className="mb-3 flex items-baseline justify-between">
-        <span className="text-xs font-semibold text-gray-600">Avance del proceso</span>
-        <span className="text-xs text-gray-400">cuántos llegaron a cada etapa</span>
-      </div>
-      <dl className="space-y-2">
-        <div className="grid grid-cols-[190px_1fr_90px] items-center gap-3 text-sm">
-          <dt className="text-gray-600">Invitados</dt>
-          <dd className="h-4 rounded bg-gray-100"><div className="h-4 rounded bg-gray-400" style={{ width: `${(e.invitados / max) * 100}%` }} /></dd>
-          <dd className="text-right font-semibold tabular-nums">{e.invitados}</dd>
-        </div>
-        {data.porEtapa.map((x) => (
-          <div key={x.id} className="grid grid-cols-[190px_1fr_90px] items-center gap-3 text-sm">
-            <dt className={`truncate ${x.estado === 'ACTIVA' ? 'font-semibold text-gray-900' : 'text-gray-600'}`}>{x.orden}. {x.nombre}</dt>
-            <dd className="relative h-4 rounded bg-gray-100">
-              <div className={`h-4 rounded ${x.estado === 'PENDIENTE' ? 'bg-gray-300' : 'bg-gray-800'}`} style={{ width: `${(x.llegaron / max) * 100}%` }} />
-              {x.cupo != null && x.cupo <= max && (
-                <div className="absolute inset-y-[-3px] w-0.5 bg-red-500" style={{ left: `${(x.cupo / max) * 100}%` }} title={`Cupo: ${x.cupo}`} />
-              )}
-            </dd>
-            <dd className="text-right tabular-nums">
-              <span className="font-semibold">{x.llegaron}</span>
-              {x.cupo != null && <span className="text-xs text-gray-400"> / {x.cupo}</span>}
-            </dd>
-          </div>
-        ))}
-        <div className="grid grid-cols-[190px_1fr_90px] items-center gap-3 text-sm">
-          <dt className="text-gray-600">Becarios</dt>
-          <dd className="h-4 rounded bg-gray-100"><div className="h-4 rounded bg-green-700" style={{ width: `${(e.becarios / max) * 100}%` }} /></dd>
-          <dd className="text-right font-semibold tabular-nums">{e.becarios}</dd>
-        </div>
-      </dl>
-      {data.porEtapa.some((x) => x.cupo != null) && <p className="mt-2 text-xs text-gray-400">La línea roja marca el cupo de la etapa.</p>}
-    </div>
-  );
-}
-
-/** Lo de la etapa 1: invitados, liceos y el detalle por liceo. */
 function DatosInvitacion({ data }: { data: D }) {
   const { embudo: e, liceos: l } = data;
   const pct = (n: number) => (e.invitados ? `${Math.round((n / e.invitados) * 100)}% de los invitados` : undefined);
@@ -195,10 +148,6 @@ function DatosInvitacion({ data }: { data: D }) {
   );
 }
 
-/**
- * Inicio: qué hacer en la etapa que se está mirando (la en curso, o una
- * terminada en modo consulta) y solo la información de esa etapa.
- */
 export function Dashboard() {
   const { vista, consultando } = useEtapa();
   const [terminando, setTerminando] = useState(false);
@@ -222,7 +171,6 @@ export function Dashboard() {
       </div>
 
       <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        {/* Primero en el código para que en pantallas angostas quede arriba. */}
         <aside className="xl:sticky xl:top-0 xl:col-start-2 xl:row-start-1">
           <Tareas t={t} consultando={consultando} onTerminar={() => setTerminando(true)} />
         </aside>
@@ -249,7 +197,6 @@ export function Dashboard() {
                   <Cifra valor={r.confirmados_no_pasa + r.marcados_no_pasa} texto="No avanzan" />
                 </div>
               </section>
-              <AvanceProceso data={data} />
               <CorreosPendientes data={data} />
             </>
           )}
