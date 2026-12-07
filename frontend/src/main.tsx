@@ -9,7 +9,7 @@ import { Layout } from './Layout';
 import { Login } from './paginas/Login';
 import { Acceso } from './paginas/Acceso';
 import { Usuarios } from './paginas/Usuarios';
-import { Dashboard } from './paginas/Dashboard';
+import { Dashboard, PaginaAvanceProceso } from './paginas/Dashboard';
 import { Liceos } from './paginas/Liceos';
 import { DetalleLiceo } from './paginas/DetalleLiceo';
 import { Seguimiento } from './paginas/Seguimiento';

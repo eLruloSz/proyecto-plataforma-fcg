@@ -201,6 +201,9 @@ export class TareasService {
               COUNT(*) FILTER (WHERE estado = 'PARTICIPA')::int AS participan,
               COUNT(*) FILTER (WHERE estado = 'NO_PARTICIPA')::int AS no_participan,
               COUNT(*) FILTER (WHERE estado = 'PENDIENTE')::int AS sin_respuesta,
+              -- Liceos que aún no dicen si participan (ni mandaron su nómina): todavía pueden sumarse,
+              -- así que los pasos que dependen de "todos los que participan" no están terminados.
+              COUNT(*) FILTER (WHERE estado = 'PENDIENTE' AND NOT nomina)::int AS por_definir,
               -- Si el liceo ya mandó su nómina, la solicitud se da por hecha.
               COUNT(*) FILTER (WHERE estado = 'PARTICIPA' AND NOT solicitud_notas AND NOT nomina)::int AS sin_solicitud_notas,
               COUNT(*) FILTER (WHERE estado = 'PARTICIPA' AND NOT nomina)::int AS sin_nomina,
@@ -230,7 +233,9 @@ export class TareasService {
         WHERE p.proceso_id = $1`, [procesoId]);
     // Un paso que depende de los invitados solo está hecho cuando TODOS los liceos que participan
     // ya tienen invitados (si falta una nómina, falta elegir sus invitados).
-    const todosConInvitados = d.participan > 0 && d.participan_sin_invitados === 0 && i.invitados > 0;
+    const todosConInvitados = d.participan > 0 && d.por_definir === 0 && d.participan_sin_invitados === 0 && i.invitados > 0;
+    // Aviso común: mientras haya liceos sin responder, la lista de los que participan no está cerrada.
+    const faltanDefinir = d.por_definir ? `${plural(d.por_definir, 'liceo', 'liceos')} aún sin decir si participa${d.por_definir === 1 ? '' : 'n'}` : '';
     return [
       { clave: 'presentacion', titulo: 'Enviar el correo de presentación a los liceos', hecha: d.total > 0 && d.presentados >= d.total,
         detalle: `${d.presentados} de ${plural(d.total, 'liceo', 'liceos')}`,
@@ -243,20 +248,22 @@ export class TareasService {
           ? { texto: 'Marcar quién participa', ruta: `/comunicacion/envios/${inicio.id}` }
           : { texto: 'Ver liceos', ruta: '/liceos' } },
       { clave: 'solicitud_notas', titulo: 'Pedir las notas a los liceos que participan',
-        hecha: d.participan > 0 && d.sin_solicitud_notas === 0,
-        detalle: d.sin_solicitud_notas
+        hecha: d.participan > 0 && d.por_definir === 0 && d.sin_solicitud_notas === 0,
+        detalle: [d.sin_solicitud_notas
           ? `Falta enviar la solicitud a ${plural(d.sin_solicitud_notas, 'liceo', 'liceos')}`
-          : `Enviada a ${plural(d.participan, 'liceo', 'liceos')}`,
+          : `Enviada a ${plural(d.participan, 'liceo', 'liceos')}`, faltanDefinir].filter(Boolean).join(' · '),
         accion: { texto: 'Escribir correo', ruta: '/comunicacion?nuevo=1&proposito=SOLICITUD_NOTAS' } },
-      { clave: 'nominas', titulo: 'Recibir y subir las nóminas de notas', hecha: d.participan > 0 && d.sin_nomina === 0,
-        detalle: d.sin_nomina ? `Faltan ${plural(d.sin_nomina, 'nómina', 'nóminas')}` : 'Todas recibidas.',
+      // Hecha solo cuando cada liceo que participa subió su nómina Y ya no quedan liceos por responder.
+      { clave: 'nominas', titulo: 'Recibir y subir las nóminas de notas', hecha: d.participan > 0 && d.por_definir === 0 && d.sin_nomina === 0,
+        detalle: [d.sin_nomina ? `Faltan ${plural(d.sin_nomina, 'nómina', 'nóminas')}` : `${d.participan - d.sin_nomina} de ${plural(d.participan, 'liceo', 'liceos')} que participa${d.participan === 1 ? '' : 'n'} con nómina`,
+          faltanDefinir].filter(Boolean).join(' · '),
         accion: { texto: 'Liceos y nóminas', ruta: '/liceos' } },
       { clave: 'invitados', titulo: 'Elegir a los invitados de cada liceo', hecha: todosConInvitados,
         detalle: d.participan_sin_invitados
           ? [`${d.participan - d.participan_sin_invitados} de ${plural(d.participan, 'liceo', 'liceos')} con invitados`,
              d.sin_invitados && `${d.sin_invitados} con nómina por elegir`,
-             d.sin_nomina && `${d.sin_nomina} esperando la nómina`].filter(Boolean).join(' · ')
-          : `${i.invitados} invitados`,
+             d.sin_nomina && `${d.sin_nomina} esperando la nómina`, faltanDefinir].filter(Boolean).join(' · ')
+          : [`${i.invitados} invitados`, faltanDefinir].filter(Boolean).join(' · '),
         accion: { texto: 'Liceos y nóminas', ruta: '/liceos' } },
       // Flujo: la contraparte recibe el listado y el enlace al formulario y se lo reenvía a sus
       // invitados; ellos responden con sus datos y si aceptan postular. Recién con esas respuestas
@@ -264,7 +271,7 @@ export class TareasService {
       { clave: 'invitacion', titulo: 'Enviar el listado y el formulario a las contrapartes', hecha: todosConInvitados && d.sin_invitacion === 0,
         detalle: d.sin_invitacion
           ? `${plural(d.sin_invitacion, 'liceo', 'liceos')} sin enviar. La contraparte les reenvía el formulario a sus invitados.`
-          : 'Enviado a todos los liceos.',
+          : todosConInvitados ? 'Enviado a todos los liceos.' : 'Primero hay que elegir a los invitados de todos los liceos que participan.',
         accion: { texto: 'Escribir correo', ruta: '/comunicacion?nuevo=1&proposito=INVITACION_ESTUDIANTES' } },
       { clave: 'respuestas', titulo: 'Importar las respuestas del formulario (contactos y quién acepta)',
         hecha: todosConInvitados && i.sin_respuesta === 0 && i.aceptaron_sin_email === 0,

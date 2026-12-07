@@ -1,7 +1,9 @@
 // Cliente de la API. Todas las llamadas pasan por aquí: agrega el token y
 // convierte los errores del backend en mensajes legibles.
 
-const BASE = '/api';
+// En el hosting, el backend puede estar en otro dominio: se define con VITE_API_URL
+// al compilar (ver frontend/.env.example). Sin definir, usa '/api' del mismo dominio.
+const BASE = (import.meta.env.VITE_API_URL || '/api').replace(/\/+$/, '');
 const CLAVE_TOKEN = 'becas_token';
 
 export function obtenerToken(): string | null {

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Etapa, Proceso } from './api';
 import { useSesion } from './sesion';
 import { Modal, useAviso } from './ui';
+import { PanelTareasFijo, ProveedorPanelTareas, useEstadoPanelTareas } from './paginas/TareasEtapa';
 import { agruparEtapas, EtapaCtx, menuDeEtapa, useEtapa } from './etapa';
 
 export function useProceso() {
@@ -149,6 +150,8 @@ export function Layout() {
   const { usuario, salir, soloLectura } = useSesion();
   const { data: proceso } = useProceso();
   const [vistaId, setVistaId] = useState<string | null>(leerVista);
+  // Cuadro "Qué hacer ahora" fijado al costado derecho (visible en todas las páginas).
+  const panelTareas = useEstadoPanelTareas();
 
   const contexto = useMemo(() => {
     const actual = proceso?.etapas.find((e) => e.estado === 'ACTIVA') ?? proceso?.etapas[0] ?? null;
@@ -162,8 +165,10 @@ export function Layout() {
   }, [proceso, vistaId]);
 
   const { vista, consultando } = contexto;
-  const enlace = ({ isActive }: { isActive: boolean }) =>
-    `block rounded-md px-3 py-2 text-sm ${isActive ? 'bg-white font-semibold text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-600 hover:bg-gray-100'}`;
+  // Ítems del menú de la etapa (fondo naranjo claro) y del menú general (fondo verde claro).
+  const enlaceEtapa = ({ isActive }: { isActive: boolean }) =>
+    `block rounded px-2 py-1.5 text-sm leading-snug ${isActive ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-800 hover:bg-white/60'}`;
+  const enlaceGeneral = enlaceEtapa;
 
   return (
     <EtapaCtx.Provider value={contexto}>
@@ -229,9 +234,13 @@ export function Layout() {
           <div className="border-b border-gray-200 bg-white/80 px-6 py-3 backdrop-blur-sm"><BarraEtapas /></div>
           <AvisoSoloLectura />
           <AvisoConsulta />
-          <div className="min-h-0 flex-1 overflow-y-auto p-6"><Outlet /></div>
+          <div className="flex min-h-0 flex-1">
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-6"><Outlet /></div>
+            <PanelTareasFijo />
+          </div>
         </main>
       </div>
+      </ProveedorPanelTareas>
     </EtapaCtx.Provider>
   );
 }
