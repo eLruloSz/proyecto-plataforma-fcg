@@ -1,6 +1,7 @@
 /** Variables que se pueden usar en asunto y cuerpo de los correos. */
 export const VARIABLES = {
   nombre: 'Nombre del destinatario (contraparte, director/a o estudiante)',
+  estimado: '«Estimada» o «Estimado» según el género indicado de la contraparte, director/a o directivo («Estimado/a» si no se indicó)',
   cargo: 'Cargo del destinatario (solo liceos)',
   liceo: 'Nombre del liceo',
   anio: 'Año del proceso',
@@ -13,6 +14,21 @@ export const VARIABLES = {
 } as const;
 
 const PATRON = /\{\{\s*([a-zA-Z_]+)\s*\}\}/g;
+
+/** «Estimado/a» (o «Estimada/o») escrito en el texto del correo. */
+const ESTIMADO_A = /\b(e)stimad[oa]\s*\/\s*[oa]\b/gi;
+
+/** Saludo según el género: F → Estimada, M → Estimado, sin indicar → Estimado/a. */
+export const saludo = (genero: string | null | undefined) => (genero === 'F' ? 'Estimada' : genero === 'M' ? 'Estimado' : 'Estimado/a');
+
+/**
+ * Con el género conocido, cambia «Estimado/a» del texto por «Estimada» o «Estimado»
+ * (respeta la mayúscula inicial). Sin género, el texto queda igual.
+ */
+export function ajustarSaludo(texto: string, genero: string | null | undefined): string {
+  if (genero !== 'F' && genero !== 'M') return texto;
+  return texto.replace(ESTIMADO_A, (_m, e: string) => (e === 'E' ? 'E' : 'e') + (genero === 'F' ? 'stimada' : 'stimado'));
+}
 
 /** Reemplaza {{variable}}. Las variables sin valor quedan vacías; las desconocidas, tal cual. */
 export function reemplazarVariables(texto: string, valores: Record<string, string | null | undefined>): string {

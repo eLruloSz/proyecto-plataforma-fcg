@@ -16,6 +16,8 @@ class LiceoDto {
   @IsOptional() @IsString() @MaxLength(100) comuna?: string;
   @IsOptional() @IsString() @MaxLength(500) direccion?: string;
   @IsOptional() @IsString() @MaxLength(60) telefono?: string;
+  /** Para el saludo de los correos («Estimada» / «Estimado»). null = sin indicar; si no viene, no se cambia. */
+  @IsOptional() @ValidateIf((o) => o.genero !== null) @IsIn(['F', 'M']) genero?: 'F' | 'M' | null;
 }
 class ActualizarLiceoDto {
   @IsOptional() @IsString() @MaxLength(200) nombre?: string;
@@ -31,6 +33,8 @@ class ContactoDto {
   @IsEmail({}, { message: 'El email no tiene un formato válido.' })
   email?: string | null;
   @IsOptional() @IsString() @MaxLength(60) telefono?: string;
+  /** Para el saludo de los correos («Estimada» / «Estimado»). null = sin indicar; si no viene, no se cambia. */
+  @IsOptional() @ValidateIf((o) => o.genero !== null) @IsIn(['F', 'M']) genero?: 'F' | 'M' | null;
 }
 class ParticipacionDto {
   @IsIn(['PENDIENTE', 'PARTICIPA', 'NO_PARTICIPA']) estado: string;
@@ -57,9 +61,9 @@ export class LiceosService {
               COALESCE(pl.estado, 'PENDIENTE') AS participacion,
               pl.observaciones AS participacion_obs,
               pl.incluido IS NOT FALSE AS incluido, pl.revisado_en,
-              (SELECT row_to_json(c) FROM (SELECT id, nombre, cargo, email, telefono FROM contactos_liceo
+              (SELECT row_to_json(c) FROM (SELECT id, nombre, cargo, email, telefono, genero FROM contactos_liceo
                  WHERE liceo_id = l.id AND tipo = 'CONTRAPARTE') c) AS contraparte,
-              (SELECT row_to_json(c) FROM (SELECT id, nombre, cargo, email, telefono FROM contactos_liceo
+              (SELECT row_to_json(c) FROM (SELECT id, nombre, cargo, email, telefono, genero FROM contactos_liceo
                  WHERE liceo_id = l.id AND tipo = 'DIRECTOR') c) AS director,
               (SELECT row_to_json(n) FROM (
                  SELECT ca.id AS carga_id, ca.nombre_archivo, ca.cargado_en,
@@ -116,11 +120,13 @@ export class LiceosService {
   async guardarContacto(liceoId: string, tipo: string, dto: ContactoDto, usuarioId: string) {
     await this.obtener(liceoId);
     await this.ds.query(
-      `INSERT INTO contactos_liceo (liceo_id, tipo, nombre, cargo, email, telefono)
-       VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO contactos_liceo (liceo_id, tipo, nombre, cargo, email, telefono, genero)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (liceo_id, tipo) DO UPDATE
-         SET nombre = $3, cargo = $4, email = $5, telefono = $6`,
-      [liceoId, tipo, dto.nombre, dto.cargo ?? null, dto.email?.trim() || null, dto.telefono ?? null],
+         SET nombre = $3, cargo = $4, email = $5, telefono = $6,
+             genero = CASE WHEN $8 THEN $7 ELSE contactos_liceo.genero END`,
+      [liceoId, tipo, dto.nombre, dto.cargo ?? null, dto.email?.trim() || null, dto.telefono ?? null,
+        dto.genero ?? null, dto.genero !== undefined],
     );
     await this.auditoria.registrar(usuarioId, 'GUARDAR_CONTACTO', 'liceos', liceoId, { tipo, ...dto });
     return this.obtener(liceoId);

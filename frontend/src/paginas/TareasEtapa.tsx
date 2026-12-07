@@ -58,7 +58,7 @@ export function Tareas({ t, consultando, onTerminar, enPanel }: {
     <section className="tarjeta overflow-hidden" aria-label="Tareas de la etapa">
       <div className="px-4 pb-3 pt-3.5">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="subtitulo">{consultando ? 'Tareas de esta etapa' : 'Qué hacer ahora'}</h2>
+          <h2 className="subtitulo">Qué hacer ahora</h2>
           <div className="flex items-center gap-1.5">
             <span className="text-xs tabular-nums text-gray-500">{hechas}/{t.tareas.length}</span>
             {enPanel && (

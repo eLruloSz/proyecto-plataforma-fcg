@@ -507,11 +507,12 @@ export function Avance() {
               {conRanking && <EncabezadoLugar />}
               <th>ID</th><th className={`${FIJA} !z-[3] bg-gray-50`}>Estudiante</th>
               <th>Liceo</th><th className="text-right">Prom.</th>
+              {/* Orden en el tiempo: aceptó postular (etapa 1) → fecha del encuentro → asistió (etapa 2). */}
+              {muestraAcepta && <th>Aceptó postular</th>}
               {esPre && <th title="Datos del hogar según la cartola RSH">RSH y hogar</th>}
               {conRanking && <EncabezadosRanking detalle={detalleRanking} />}
               {esEntrevista && <th>Entrevista</th>}
               {esEncuentro && <><th className="min-w-[170px]">Fecha del encuentro</th><th>Asistió</th></>}
-              {muestraAcepta && <th>Aceptó postular</th>}
               {requisitos.map((q) => (
                 <EncabezadoRequisito key={q.id} etapaId={e.id} requisito={q} editable={!soloLectura} onCambio={refrescar} />
               ))}
@@ -535,6 +536,9 @@ export function Avance() {
                   </td>
                   <td className="max-w-[160px] truncate text-gray-600" title={f.liceo}>{f.liceo}</td>
                   <td className="text-right tabular-nums">{nota(f.promedio)}</td>
+                  {muestraAcepta && (
+                    <td>{f.confirmacion === 'CONFIRMADO' ? <Etiqueta tono="verde">Sí</Etiqueta> : f.confirmacion === 'RECHAZADO' ? <Etiqueta tono="rojo">No</Etiqueta> : <Etiqueta tono="amarillo">Sin respuesta</Etiqueta>}</td>
+                  )}
                   {esPre && <td><CeldaFicha f={f} onAbrir={() => setFichaDe(f)} onCargar={soloLectura ? undefined : () => navegar(`/cartolas?cargar=${f.id}`)} /></td>}
                   {conRanking && <CeldasRanking r={f.ranking} detalle={detalleRanking} />}
                   {esEncuentro && (
@@ -570,9 +574,6 @@ export function Avance() {
                         </button>
                       ))}
                     </td>
-                  )}
-                  {muestraAcepta && (
-                    <td>{f.confirmacion === 'CONFIRMADO' ? <Etiqueta tono="verde">Sí</Etiqueta> : f.confirmacion === 'RECHAZADO' ? <Etiqueta tono="rojo">No</Etiqueta> : <Etiqueta tono="amarillo">Sin respuesta</Etiqueta>}</td>
                   )}
                   {requisitos.map((q) => {
                     const ok = f.cumplidos.includes(q.id);

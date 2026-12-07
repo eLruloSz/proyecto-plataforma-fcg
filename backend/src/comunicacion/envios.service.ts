@@ -5,7 +5,7 @@ import { AuditoriaService } from '../common/auditoria.service';
 import { ArchivosService } from '../common/archivos.service';
 import { HitosService, HITO_RESPUESTA_POR_PROPOSITO, hitosDeEnvio } from '../hitos/hitos.service';
 import { MailerService, limpiarMessageId } from './mailer.service';
-import { asuntoVisible, reemplazarVariables, variablesDesconocidas } from './variables';
+import { ajustarSaludo, asuntoVisible, reemplazarVariables, saludo, variablesDesconocidas } from './variables';
 import { filas } from '../common/sql';
 
 export type Grupo = 'CONTRAPARTES' | 'DIRECTORES' | 'LICEO' | 'POSTULANTES' | 'DIRECTIVOS';
@@ -51,6 +51,8 @@ const ESTADOS_FUERA = ['NO_CONTINUA', 'DESISTIO'];
 
 interface Destinatario {
   clave: string; // liceo_id o postulacion_id: identifica la fila en la lista
+  /** F / M de la contraparte, director/a o directivo, para el saludo. A los estudiantes no se les aplica. */
+  genero?: string | null;
   liceoId: string | null;
   postulacionId: string | null;
   nombre: string;
@@ -148,7 +150,7 @@ export class EnviosService {
     if (grupo === 'LICEO' && !liceoIds?.length) throw new BadRequestException('Elige al menos un liceo.');
     const tipo = grupo === 'DIRECTORES' ? 'DIRECTOR' : 'CONTRAPARTE';
     const filasL = await this.ds.query(
-      `SELECT l.id, l.nombre AS liceo, c.nombre, c.cargo, c.email, COALESCE(pl.estado, 'PENDIENTE') AS participacion
+      `SELECT l.id, l.nombre AS liceo, c.nombre, c.cargo, c.email, c.genero, COALESCE(pl.estado, 'PENDIENTE') AS participacion
          FROM liceos l
          LEFT JOIN contactos_liceo c ON c.liceo_id = l.id AND c.tipo = $2
          LEFT JOIN participaciones_liceo pl ON pl.liceo_id = l.id AND pl.proceso_id = $1
@@ -165,7 +167,7 @@ export class EnviosService {
       else if (!r.nombre) excluidos.push({ ...base, motivo: `No tiene ${etiqueta} registrada` });
       else if (!r.email) excluidos.push({ ...base, motivo: `La ${etiqueta} no tiene email` });
       else if (quitar.has(r.id)) excluidos.push({ ...base, motivo: 'Quitado de la lista' });
-      else destinatarios.push({ ...base, liceoId: r.id, postulacionId: null, cargo: r.cargo, email: r.email });
+      else destinatarios.push({ ...base, liceoId: r.id, postulacionId: null, cargo: r.cargo, email: r.email, genero: r.genero });
     }
     return { grupo, destinatarios, excluidos };
   }
@@ -178,14 +180,14 @@ export class EnviosService {
     const liceo = 'Directivos de la fundación';
     const vistos = new Set<string>();
     const cuentas = await this.ds.query(
-      `SELECT id, nombre_completo, email FROM usuarios WHERE rol = 'LECTOR' AND activo ORDER BY nombre_completo`);
+      `SELECT id, nombre_completo, email, genero FROM usuarios WHERE rol = 'LECTOR' AND activo ORDER BY nombre_completo`);
     for (const u of cuentas) {
       const base = { clave: u.id as string, nombre: u.nombre_completo as string, liceo };
       if (!u.email) excluidos.push({ ...base, motivo: 'Sin email registrado' });
       else if (quitar.has(u.id)) excluidos.push({ ...base, motivo: 'Quitado de la lista' });
       else {
         vistos.add(String(u.email).toLowerCase());
-        destinatarios.push({ ...base, liceoId: null, postulacionId: null, cargo: null, email: u.email });
+        destinatarios.push({ ...base, liceoId: null, postulacionId: null, cargo: null, email: u.email, genero: u.genero });
       }
     }
     for (const correo of [...new Set((s.correosExtra ?? []).map((c) => c.trim().toLowerCase()).filter(Boolean))]) {
@@ -308,8 +310,15 @@ export class EnviosService {
     const vars = {
       ...comunes, nombre: d.nombre, cargo: d.cargo ?? '', liceo: d.liceo, codigo: d.codigo ?? '', curso: d.curso ?? '',
       estudiantes: d.estudiantes ?? '', lista_estudiantes: d.listaEstudiantes ?? '', documentos_pendientes: d.pendientes ?? '',
+      estimado: saludo(d.genero),
     };
-    return { asunto: reemplazarVariables(s.asunto, vars), cuerpo: reemplazarVariables(s.cuerpo, vars) };
+    // A contrapartes, directores y directivos con género indicado: «Estimado/a» → «Estimada» / «Estimado».
+    // A los estudiantes (postulacionId) no se les cambia.
+    const g = d.postulacionId ? null : d.genero;
+    return {
+      asunto: ajustarSaludo(reemplazarVariables(s.asunto, vars), g),
+      cuerpo: ajustarSaludo(reemplazarVariables(s.cuerpo, vars), g),
+    };
   }
 
   /** Muestra exactamente a quién le llegaría y cómo se vería, sin enviar nada. */

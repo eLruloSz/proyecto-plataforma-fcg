@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Module, Param, ParseUUIDPipe, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
 import { UsuariosService } from './usuarios.service';
 import { Rol, SoloEquipo, Usuario, UsuarioSesion } from '../auth/public.decorator';
 
@@ -15,6 +15,8 @@ class ActualizarDto {
   @IsOptional() @IsIn(ROLES) rol?: Rol;
   @IsOptional() @IsBoolean() activo?: boolean;
   @IsOptional() @IsString() @MinLength(1) @MaxLength(200) nombre?: string;
+  /** Para el saludo de los correos a directivos. null = sin indicar. */
+  @IsOptional() @ValidateIf((o) => o.genero !== null) @IsIn(['F', 'M']) genero?: 'F' | 'M' | null;
 }
 
 @ApiTags('usuarios')
