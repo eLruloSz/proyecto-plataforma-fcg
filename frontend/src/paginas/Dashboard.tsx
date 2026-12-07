@@ -24,15 +24,8 @@ function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; 
   );
 }
 
-const ETIQUETAS = {
-  general: { texto: 'General', clase: 'bg-[#3FAE5A] text-white' },
-  etapa: { texto: 'Esta etapa', clase: 'bg-[#ED7D31] text-white' },
-  pendiente: { texto: 'Pendiente', clase: 'bg-yellow-400 text-yellow-950' },
-} as const;
-
-/** Bloque del Inicio con una etiqueta de color que deja claro si es general, de la etapa o pendiente. */
-function Bloque({ tipo, titulo, explicacion, children }: { tipo: keyof typeof ETIQUETAS; titulo: string; explicacion: string; children: ReactNode }) {
-  const e = ETIQUETAS[tipo];
+function Tareas({ t, consultando, onTerminar }: { t: TareasEtapa; consultando: boolean; onTerminar: () => void }) {
+  const hechas = t.tareas.filter((x) => x.hecha).length;
   return (
     <section className="space-y-3">
       <div>
@@ -123,23 +116,6 @@ function CorreosPendientes({ data }: { data: D }) {
   );
 }
 
-/** Foto de la etapa: lo mismo en todas (llegaron = avanzan + no avanzan + sin decidir). */
-function DatosEtapa({ t }: { t: TareasEtapa }) {
-  const r = t.resumen;
-  const avanzan = r.marcados_pasa + r.confirmados_pasa;
-  const noAvanzan = r.marcados_no_pasa + r.confirmados_no_pasa;
-  return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      <Cifra valor={r.total} texto="Llegaron a esta etapa" />
-      <Cifra valor={avanzan} texto={t.siguiente ? `Avanzan a la etapa ${t.siguiente.orden}` : 'Quedan como becarios'} tono="text-green-700"
-        detalle={[r.confirmados_pasa < avanzan && `${r.confirmados_pasa} confirmados`, t.etapa.cupo && `cupo ${t.etapa.cupo}`].filter(Boolean).join(' · ') || undefined} />
-      <Cifra valor={noAvanzan} texto="No avanzan" detalle={r.confirmados_no_pasa < noAvanzan ? `${r.confirmados_no_pasa} confirmados` : undefined} />
-      <Cifra valor={r.pendientes_de_decidir} texto="Sin decidir" tono={r.pendientes_de_decidir ? 'text-yellow-600' : undefined} />
-    </div>
-  );
-}
-
-/** Lo propio de la etapa 1 (invitación): respuesta de los invitados, liceos y el detalle por liceo. */
 function DatosInvitacion({ data }: { data: D }) {
   const { embudo: e, liceos: l } = data;
   const pct = (n: number) => (e.invitados ? `${Math.round((n / e.invitados) * 100)}% de los invitados` : undefined);
@@ -181,10 +157,6 @@ function DatosInvitacion({ data }: { data: D }) {
   );
 }
 
-/**
- * Inicio: qué hacer en la etapa que se está mirando (la en curso, o una
- * terminada en modo consulta). Misma forma en todas las etapas: General, Esta etapa y Pendiente.
- */
 export function Dashboard() {
   const { vista, consultando } = useEtapa();
   const { fijo } = usePanelTareas();
@@ -207,14 +179,10 @@ export function Dashboard() {
         {t.etapa.descripcion && <p className="text-sm text-gray-500">{t.etapa.descripcion}</p>}
       </div>
 
-      {/* Si el cuadro de tareas está fijado, ya se ve en el panel del costado (en todas las páginas). */}
-      <div className={`grid items-start gap-6 ${fijo ? '' : 'xl:grid-cols-[minmax(0,1fr)_19rem]'}`}>
-        {/* Primero en el código para que en pantallas angostas quede arriba. */}
-        {!fijo && (
-          <aside className="xl:sticky xl:top-0 xl:col-start-2 xl:row-start-1">
-            <Tareas t={t} consultando={consultando} onTerminar={() => setTerminando(true)} />
-          </aside>
-        )}
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
+        <aside className="xl:sticky xl:top-0 xl:col-start-2 xl:row-start-1">
+          <Tareas t={t} consultando={consultando} onTerminar={() => setTerminando(true)} />
+        </aside>
 
         <div className="min-w-0 space-y-8 xl:col-start-1 xl:row-start-1">
           {data.rebotados > 0 && (
@@ -229,19 +197,21 @@ export function Dashboard() {
             <AvanceProceso data={data} etapaId={t.etapa.id} />
           </Bloque>
 
-          <Bloque tipo="etapa" titulo={`Etapa ${t.etapa.orden}: ${t.etapa.nombre}`}
-            explicacion="Solo los estudiantes de esta etapa: cuántos llegaron y qué pasó con ellos.">
-            <DatosEtapa t={t} />
-            {t.etapa.tipo === 'INVITACION' && <DatosInvitacion data={data} />}
-          </Bloque>
-
-          {/* Las tareas pendientes de la etapa están en "Qué hacer ahora": aquí solo los liceos atrasados
-              en los hitos de ESTA etapa y los correos sin respuesta. */}
-          <Bloque tipo="pendiente" titulo="Liceos y correos pendientes"
-            explicacion="Liceos atrasados en los hitos de esta etapa y correos que esperan respuesta. Las tareas de la etapa están en «Qué hacer ahora».">
-            <SeguimientoInicio etapaId={t.etapa.id} />
-            <CorreosPendientes data={data} />
-          </Bloque>
+          {t.etapa.tipo === 'INVITACION' ? <DatosInvitacion data={data} /> : (
+            <>
+              <section>
+                <h2 className="subtitulo mb-3">Estudiantes en esta etapa</h2>
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  <Cifra valor={r.en_etapa} texto="Esperan una decisión" />
+                  <Cifra valor={r.pendientes_de_decidir} texto="Sin decidir" tono={r.pendientes_de_decidir ? 'text-yellow-600' : undefined} />
+                  <Cifra valor={r.marcados_pasa + r.confirmados_pasa} texto={t.siguiente ? 'Avanzan' : 'Becarios'} tono="text-green-700"
+                    detalle={t.etapa.cupo ? `cupo ${t.etapa.cupo}` : undefined} />
+                  <Cifra valor={r.confirmados_no_pasa + r.marcados_no_pasa} texto="No avanzan" />
+                </div>
+              </section>
+              <CorreosPendientes data={data} />
+            </>
+          )}
         </div>
       </div>
 
