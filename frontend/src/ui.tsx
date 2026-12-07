@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import type { Participacion } from './api';
+import type { Genero, Participacion } from './api';
 
 // --- Avisos flotantes ---------------------------------------------------------
 type TipoAviso = 'ok' | 'error' | 'info';
@@ -188,5 +188,16 @@ export function EstadoEnProceso({ i }: {
       </div>
       {i.faltan.length > 0 && <div className="text-xs text-yellow-700">Falta: {i.faltan.join(', ')}</div>}
     </div>
+  );
+}
+
+/** Género de un contacto o directivo: decide si el correo dice «Estimada» o «Estimado». */
+export function SelectorGenero({ id, valor, onCambio, disabled }: { id?: string; valor: Genero | '' ; onCambio: (g: Genero | '') => void; disabled?: boolean }) {
+  return (
+    <select id={id} className="input" value={valor} disabled={disabled} onChange={(e) => onCambio(e.target.value as Genero | '')}>
+      <option value="">Sin indicar («Estimado/a»)</option>
+      <option value="F">Femenino («Estimada»)</option>
+      <option value="M">Masculino («Estimado»)</option>
+    </select>
   );
 }

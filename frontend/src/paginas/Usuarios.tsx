@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, EstadoUsuario, Rol, ROLES, UsuarioAdmin } from '../api';
+import { api, EstadoUsuario, Genero, Rol, ROLES, UsuarioAdmin } from '../api';
 import { useSesion } from '../sesion';
 import { Caja, Cargando, ErrorCarga, Etiqueta, fecha, Modal, useAviso } from '../ui';
 
@@ -34,7 +34,7 @@ export function Usuarios() {
     onError: (e: Error) => avisar(e.message, 'error'),
   });
   const actualizar = useMutation({
-    mutationFn: ({ id, datos }: { id: string; datos: { rol?: Rol; activo?: boolean } }) => api.patch(`/usuarios/${id}`, datos),
+    mutationFn: ({ id, datos }: { id: string; datos: { rol?: Rol; activo?: boolean; genero?: Genero | null } }) => api.patch(`/usuarios/${id}`, datos),
     onSuccess: () => { recargar(); setDesactivar(null); avisar('Usuario actualizado'); },
     onError: (e: Error) => avisar(e.message, 'error'),
   });
@@ -66,6 +66,7 @@ export function Usuarios() {
             <tr>
               <th className="px-4 py-2 font-medium">Nombre</th>
               <th className="px-4 py-2 font-medium">Rol</th>
+              <th className="px-4 py-2 font-medium" title="Para el saludo de los correos a directivos («Estimada» / «Estimado»)">Género</th>
               <th className="px-4 py-2 font-medium">Estado</th>
               <th className="px-4 py-2 font-medium">Último acceso</th>
               <th className="px-4 py-2" />
@@ -88,6 +89,15 @@ export function Usuarios() {
                         {(Object.keys(ROLES) as Rol[]).map((r) => <option key={r} value={r}>{ROLES[r].nombre}</option>)}
                       </select>
                     )}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <select className="input w-auto py-1 text-sm" value={u.genero ?? ''} disabled={actualizar.isPending}
+                      aria-label={`Género de ${u.nombre} (para el saludo de los correos)`}
+                      onChange={(e) => actualizar.mutate({ id: u.id, datos: { genero: (e.target.value || null) as Genero | null } })}>
+                      <option value="">Sin indicar</option>
+                      <option value="F">Femenino</option>
+                      <option value="M">Masculino</option>
+                    </select>
                   </td>
                   <td className="px-4 py-2.5">
                     <Etiqueta tono={ESTADOS[u.estado].tono}>{ESTADOS[u.estado].texto}</Etiqueta>

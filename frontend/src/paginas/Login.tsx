@@ -1,4 +1,5 @@
 import { FormEvent, ReactNode, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../api';
 import { useSesion } from '../sesion';
 
@@ -17,6 +18,7 @@ export function PantallaAcceso({ children, onEnviar }: { children: ReactNode; on
 
 export function Login() {
   const { entrar } = useSesion();
+  const navegar = useNavigate();
   const [modo, setModo] = useState<'entrar' | 'olvide' | 'enviado'>('entrar');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,6 +40,9 @@ export function Login() {
         setModo('enviado');
       } else {
         await entrar(email.trim(), password);
+        // Al iniciar sesión siempre se parte en la pantalla de inicio (concurso en curso y concursos
+        // anteriores); desde ahí se entra con «Continuar con el proceso».
+        navegar('/inicio', { replace: true });
       }
     } catch (err) { setError((err as Error).message); }
     finally { setEnviando(false); }

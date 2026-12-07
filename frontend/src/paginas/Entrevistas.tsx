@@ -197,7 +197,7 @@ export function Entrevistas() {
           <p className="text-sm text-gray-500">Haz clic en un bloque libre para agendar, o en una entrevista para cambiar su estado, moverla o comentar. También puedes <strong className="font-medium text-gray-700">arrastrar</strong> a un estudiante de «Por agendar» (o una entrevista ya agendada) hasta un bloque.</p>
         </div>
         <button className="btn-word" onClick={() => setVerPautas(true)}
-          title="Elegir de qué estudiantes descargar la pauta de entrevista en Word"><Icono tipo="bajar" /> Descargar Word</button>
+          title="Descargar la pauta de entrevista en Word de cada estudiante y subir la pauta completada después de la entrevista"><Icono tipo="bajar" /> Pautas Word: descargar y subir</button>
       </div>
       {verRondas && <RondasEntrevista rondas={rondas} onCerrar={() => setVerRondas(false)} />}
       {verPautas && (
@@ -224,8 +224,11 @@ export function Entrevistas() {
         <button className="btn-secundario btn-chico" onClick={() => setSemana(lunesDe(new Date()))}>Hoy</button>
         <input type="date" className="input w-auto py-1 text-xs" aria-label="Ir a una fecha"
           onChange={(ev) => ev.target.value && setSemana(lunesDe(new Date(`${ev.target.value}T12:00:00`)))} />
-        <span className="ml-auto text-xs text-gray-500">
-          Bloques: {data.etapa.horas.join(' · ')} <button className="ml-1 underline hover:text-gray-900" onClick={() => setEditandoHoras(true)}>editar</button>
+        {/* Horarios de los bloques del calendario: se cambian con el botón (antes era un enlace pequeño). */}
+        <span className="ml-auto flex items-center gap-2 text-sm text-gray-600">
+          <span>Bloques: <strong className="font-semibold text-gray-800">{data.etapa.horas.join(' · ')}</strong></span>
+          <button className="btn-secundario btn-chico border-marca-200 text-marca-800 hover:bg-marca-50" onClick={() => setEditandoHoras(true)}
+            title="Cambiar los horarios de los bloques del calendario">✎ Editar bloques</button>
         </span>
       </div>
 

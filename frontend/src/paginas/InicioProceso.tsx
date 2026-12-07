@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, BorradorProceso, Contacto, InicioProceso, Liceo } from '../api';
+import { api, BorradorProceso, Contacto, Genero, InicioProceso, Liceo } from '../api';
 import { useSesion } from '../sesion';
-import { Caja, Cargando, ErrorCarga, Etiqueta, Modal, useAviso, Vacio } from '../ui';
+import { Caja, Cargando, ErrorCarga, Etiqueta, Modal, SelectorGenero, useAviso, Vacio } from '../ui';
 import { DetalleGeneracion, ListaGeneraciones } from './Generaciones';
 import { useProceso } from '../Layout';
 
@@ -32,9 +32,6 @@ export function PantallaInicio({ inicio }: { inicio: InicioProceso }) {
             <img src="/logo-fcg.png" alt="Fundación Carmen Goudie" className="h-12 w-auto" />
             <div className="border-l border-gray-200 pl-3 text-xs text-gray-500">Sistema de gestión</div>
           </div>
-          {inicio.activo && (
-            <Link to="/" className="btn-secundario btn-chico ml-auto mr-6">Ir al {inicio.activo.nombre} →</Link>
-          )}
           <div className="text-right text-xs">
             <div className="font-medium text-gray-800">{usuario?.nombre}</div>
             <button onClick={salir} className="text-gray-500 hover:text-gray-900">Cerrar sesión</button>
@@ -435,9 +432,9 @@ function CambiarAnio({ anio }: { anio: number }) {
 // ---------------------------------------------------------------------------
 // Revisar / agregar un liceo
 // ---------------------------------------------------------------------------
-type FormContacto = { nombre: string; cargo: string; email: string; telefono: string };
+type FormContacto = { nombre: string; cargo: string; email: string; telefono: string; genero: Genero | '' };
 const deContacto = (c: Contacto | null): FormContacto =>
-  ({ nombre: c?.nombre ?? '', cargo: c?.cargo ?? '', email: c?.email ?? '', telefono: c?.telefono ?? '' });
+  ({ nombre: c?.nombre ?? '', cargo: c?.cargo ?? '', email: c?.email ?? '', telefono: c?.telefono ?? '', genero: c?.genero ?? '' });
 const esEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
 function FormLiceo({ liceo, codigoSugerido, onCerrar }: { liceo: Liceo | null; codigoSugerido: string; onCerrar: () => void }) {
@@ -470,7 +467,7 @@ function FormLiceo({ liceo, codigoSugerido, onCerrar }: { liceo: Liceo | null; c
         if (!t(c.nombre)) continue;
         if (JSON.stringify(c) === JSON.stringify(deContacto(liceo?.[tipo] ?? null))) continue;
         await api.put(`/liceos/${id}/${tipo}`, {
-          nombre: t(c.nombre), email: t(c.email) || null,
+          nombre: t(c.nombre), email: t(c.email) || null, genero: c.genero || null,
           ...(t(c.cargo) && { cargo: t(c.cargo) }), ...(t(c.telefono) && { telefono: t(c.telefono) }),
         });
       }
@@ -560,6 +557,11 @@ function FormLiceo({ liceo, codigoSugerido, onCerrar }: { liceo: Liceo | null; c
               {campoContacto(tipo, 'cargo', 'Cargo (ej. Orientadora, Jefa UTP)')}
               {campoContacto(tipo, 'email', 'Email', 'email')}
               {campoContacto(tipo, 'telefono', 'Teléfono')}
+              <div className="sm:col-span-2">
+                <label className="label" htmlFor={`${tipo}-genero`}>Género (para el saludo de los correos)</label>
+                <SelectorGenero id={`${tipo}-genero`} valor={contactos[tipo].genero}
+                  onCambio={(g) => { setContactos({ ...contactos, [tipo]: { ...contactos[tipo], genero: g } }); setError(''); }} />
+              </div>
             </div>
             {tipo === 'contraparte' && !contactos.contraparte.email.trim() && (
               <p className="mt-1.5 text-xs text-red-700">Sin email de contraparte, el liceo no recibirá los correos del proceso.</p>

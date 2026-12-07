@@ -22,7 +22,7 @@ export class UsuariosService {
 
   listar() {
     return this.ds.query(`
-      SELECT u.id, u.email, u.nombre_completo AS nombre, u.rol, u.activo, u.ultimo_acceso, u.creado_en,
+      SELECT u.id, u.email, u.nombre_completo AS nombre, u.rol, u.activo, u.genero, u.ultimo_acceso, u.creado_en,
              i.nombre_completo AS invitado_por,
              inv.expira_en AS invitacion_vence,
              CASE
@@ -72,7 +72,7 @@ export class UsuariosService {
     return { tipo, correoEnviado };
   }
 
-  async actualizar(id: string, datos: { rol?: Rol; activo?: boolean; nombre?: string }, por: { id: string }) {
+  async actualizar(id: string, datos: { rol?: Rol; activo?: boolean; nombre?: string; genero?: 'F' | 'M' | null }, por: { id: string }) {
     if (id === por.id && (datos.rol !== undefined || datos.activo !== undefined)) {
       throw new BadRequestException('No puedes cambiar tu propio rol ni desactivar tu propia cuenta.');
     }
@@ -90,9 +90,11 @@ export class UsuariosService {
       await em.query(
         `UPDATE usuarios SET rol = COALESCE($2, rol), activo = COALESCE($3, activo),
                 nombre_completo = COALESCE($4, nombre_completo),
-                sesion_version = sesion_version + $5
+                sesion_version = sesion_version + $5,
+                genero = CASE WHEN $7 THEN $6 ELSE genero END
           WHERE id = $1`,
-        [id, datos.rol ?? null, datos.activo ?? null, datos.nombre?.trim() || null, cierraSesion ? 1 : 0],
+        [id, datos.rol ?? null, datos.activo ?? null, datos.nombre?.trim() || null, cierraSesion ? 1 : 0,
+          datos.genero ?? null, datos.genero !== undefined],
       );
       if (datos.activo === false) {
         await em.query(`UPDATE tokens_usuario SET usado_en = NOW() WHERE usuario_id = $1 AND usado_en IS NULL`, [id]);

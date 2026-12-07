@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, Contacto, Invitado, Liceo, ModoSugerencia, Nomina, Participacion, Previsualizacion } from '../api';
-import { Caja, Cargando, Etiqueta, ErrorCarga, EstadoEnProceso, fecha, Icono, Modal, nota, useAviso, Vacio } from '../ui';
+import { api, Contacto, Genero, Invitado, Liceo, ModoSugerencia, Nomina, Participacion, Previsualizacion } from '../api';
+import { Caja, Cargando, Etiqueta, ErrorCarga, EstadoEnProceso, fecha, Icono, Modal, nota, SelectorGenero, useAviso, Vacio } from '../ui';
 
 // ---------------------------------------------------------------------------
 // Contactos
@@ -34,9 +34,10 @@ function FormContacto({ liceo, tipo, actual, onCerrar }: { liceo: Liceo; tipo: '
   const qc = useQueryClient();
   const avisar = useAviso();
   const [f, setF] = useState({ nombre: actual?.nombre ?? '', cargo: actual?.cargo ?? '', email: actual?.email ?? '', telefono: actual?.telefono ?? '' });
+  const [genero, setGenero] = useState<Genero | ''>(actual?.genero ?? '');
   const [error, setError] = useState('');
   const guardar = useMutation({
-    mutationFn: () => api.put<Liceo>(`/liceos/${liceo.id}/${tipo}`, { ...f, email: f.email.trim() || null }),
+    mutationFn: () => api.put<Liceo>(`/liceos/${liceo.id}/${tipo}`, { ...f, email: f.email.trim() || null, genero: genero || null }),
     onSuccess: (l) => { qc.setQueryData(['liceo', liceo.id], l); qc.invalidateQueries({ queryKey: ['liceos'] }); avisar('Contacto guardado'); onCerrar(); },
     onError: (e: Error) => setError(e.message),
   });
@@ -59,6 +60,10 @@ function FormContacto({ liceo, tipo, actual, onCerrar }: { liceo: Liceo; tipo: '
         {campo('cargo', 'Cargo (ej. Orientadora, Jefa UTP)')}
         {campo('email', 'Email', 'email')}
         {campo('telefono', 'Teléfono')}
+        <div className="sm:col-span-2">
+          <label className="label" htmlFor="c-genero">Género (para el saludo de los correos)</label>
+          <SelectorGenero id="c-genero" valor={genero} onCambio={setGenero} />
+        </div>
       </div>
       {error && <p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
     </Modal>

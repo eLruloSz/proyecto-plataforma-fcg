@@ -103,7 +103,9 @@ export interface InicioProceso {
   ultimo: { nombre: string; anio: number } | null;
   anioSugerido: number;
 }
-export interface Contacto { id: string; nombre: string; cargo: string | null; email: string | null; telefono: string | null }
+export type Genero = 'F' | 'M';
+/** genero: para el saludo de los correos («Estimada» / «Estimado»); null = sin indicar. */
+export interface Contacto { id: string; nombre: string; cargo: string | null; email: string | null; telefono: string | null; genero?: Genero | null }
 export type Participacion = 'PENDIENTE' | 'PARTICIPA' | 'NO_PARTICIPA';
 export interface Liceo {
   id: string; codigo: string; nombre: string; comuna: string | null; direccion: string | null; telefono: string | null; activo: boolean;
@@ -374,6 +376,8 @@ export type EstadoUsuario = 'ACTIVO' | 'INVITACION_PENDIENTE' | 'INVITACION_VENC
 export interface UsuarioAdmin {
   id: string; email: string; nombre: string; rol: Rol; activo: boolean; estado: EstadoUsuario;
   ultimo_acceso: string | null; creado_en: string; invitado_por: string | null; invitacion_vence: string | null;
+  /** Para el saludo de los correos a directivos; null = sin indicar. */
+  genero?: Genero | null;
 }
 /** Respuesta de login y de usar un enlace de acceso. */
 export interface RespuestaSesion { token: string; usuario: { id: string; email: string; nombre: string; rol: Rol } }

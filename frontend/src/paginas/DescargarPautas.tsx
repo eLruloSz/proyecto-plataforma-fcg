@@ -139,7 +139,7 @@ export function DescargarPautas({ etapaId, etapaNombre, bajadas, onBajadas, onCe
   };
 
   return (
-    <Modal titulo={`Descargar Word · ${etapaNombre}`} onCerrar={onCerrar} ancho="max-w-5xl"
+    <Modal titulo={`Pautas Word (descargar y subir completadas) · ${etapaNombre}`} onCerrar={onCerrar} ancho="max-w-5xl"
       pie={<>
         <span className="mr-auto text-xs text-gray-500">
           {conFaltantes > 0 ? `${conFaltantes} de las ${lista.length} de la lista tienen datos faltantes; se descargan igual, con esas partes en blanco.` : ''}
