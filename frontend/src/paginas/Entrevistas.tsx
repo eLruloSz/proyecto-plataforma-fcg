@@ -1,4 +1,4 @@
-import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent, Fragment, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, BloqueoAgenda, CalendarioEntrevistas, Etapa, EstadoEntrevista, EstudianteAgenda, Proceso } from '../api';
@@ -18,6 +18,10 @@ export const ESTADOS: Record<EstadoEntrevista, { texto: string; chip: string; pu
   CONFLICTO: { texto: 'Conflicto de horario', chip: 'bg-purple-600 text-white border-purple-700', punto: 'bg-purple-600' },
 };
 const ORDEN_ESTADOS = Object.keys(ESTADOS) as EstadoEntrevista[];
+/** Cuadrito de color para las listas desplegables (que no pueden llevar colores propios). */
+const CUADRO: Record<EstadoEntrevista, string> = { POR_SOLICITAR: '🟨', SOLICITADA: '🟧', CONFIRMADA: '🟩', REALIZADA: '🟦', CANCELADA: '⬜', CONFLICTO: '🟪' };
+/** Nombre corto del colegio para espacios chicos: sin «Colegio»/«Liceo» al comienzo. */
+const corto = (n: string) => n.replace(/^(colegio|liceo|escuela|instituto)\s+/i, '');
 const CLAVES_ENTREVISTA = ['ENTREVISTA', 'ENTREVISTA_COMITE'];
 
 // --- Fechas en hora local -----------------------------------------------------
@@ -76,6 +80,10 @@ export function Entrevistas() {
   const [editando, setEditando] = useState<{ e: EstudianteAgenda; dia?: string; hora?: string } | null>(null);
   const [celda, setCelda] = useState<{ dia: string; hora: string | null } | null>(null);
   const [editandoHoras, setEditandoHoras] = useState(false);
+  // Filtro por colegio (liceo_codigo; '' = todos). Se recuerda por etapa, igual que la semana.
+  const [colegioSel, setColegioSel] = useState<{ etapa: string; codigo: string } | null>(null);
+  // Filtro por color (estado) en "Por agendar".
+  const [estadoSel, setEstadoSel] = useState<EstadoEntrevista | ''>('');
   // Arrastrar y soltar: un estudiante de "Por agendar" (o una entrevista ya agendada) a un bloque.
   const avisar = useAviso();
   const aplicar = useGuardarCalendario(etapaId ?? '');
@@ -119,6 +127,16 @@ export function Entrevistas() {
     };
   };
 
+  /** Elegir un colegio salta a la semana de su próxima entrevista (así se ve su semana al tiro). */
+  const elegirColegio = (codigo: string) => {
+    setColegioSel({ etapa: etapaId!, codigo });
+    if (!codigo || !data) return;
+    const f = data.estudiantes.filter((e) => e.liceo_codigo === codigo && e.entrevista?.fecha_hora)
+      .map((e) => new Date(e.entrevista!.fecha_hora!)).sort((a, b) => +a - +b);
+    const prox = f.find((d) => d >= new Date()) ?? f.at(-1);
+    if (prox) setSemana(lunesDe(prox));
+  };
+
   // Semana inicial: la de la próxima entrevista agendada (o la última, o la actual).
   useEffect(() => {
     if (!data || semana) return;
@@ -137,20 +155,48 @@ export function Entrevistas() {
   if (error || !data) return <ErrorCarga error={error} />;
 
   const lunes = semana;
+  // Los que siguen en la etapa sin fecha (o con la entrevista cancelada).
+  const esPorAgendar = (e: EstudianteAgenda) => e.en_esta_etapa && !e.confirmado
+    && (!e.entrevista?.fecha_hora || e.entrevista.estado === 'CANCELADA');
+  // Colegios de la etapa, con cuántos estudiantes tienen y cuántos faltan por agendar.
+  const colegios = [...data.estudiantes.filter((e) => e.en_esta_etapa).reduce((m, e) => {
+    const c = m.get(e.liceo_codigo) ?? { codigo: e.liceo_codigo, nombre: e.liceo, total: 0, pendientes: 0 };
+    c.total += 1;
+    if (esPorAgendar(e)) c.pendientes += 1;
+    return m.set(e.liceo_codigo, c);
+  }, new Map<string, { codigo: string; nombre: string; total: number; pendientes: number }>()).values()]
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const colegio = colegioSel && colegioSel.etapa === etapaId && colegios.some((c) => c.codigo === colegioSel.codigo) ? colegioSel.codigo : '';
+  const colegioNombre = colegios.find((c) => c.codigo === colegio)?.nombre ?? '';
+  // Con un colegio elegido, el calendario, los totales y "Por agendar" muestran solo a sus estudiantes.
+  const visibles = colegio ? data.estudiantes.filter((e) => e.liceo_codigo === colegio) : data.estudiantes;
+  const idsVisibles = new Set(visibles.map((e) => e.id));
+  // Todas las entrevistas (de todos los colegios): para los choques de horario y para que la grilla no cambie de forma al filtrar.
   const conEntrevista = data.estudiantes.filter((e) => e.entrevista?.fecha_hora);
-  const enSemana = conEntrevista.filter((e) => { const d = new Date(e.entrevista!.fecha_hora!); return d >= lunes && d < masDias(lunes, 7); });
+  const enSemanaTodos = conEntrevista.filter((e) => { const d = new Date(e.entrevista!.fecha_hora!); return d >= lunes && d < masDias(lunes, 7); });
+  const enSemana = colegio ? enSemanaTodos.filter((e) => idsVisibles.has(e.id)) : enSemanaTodos;
   // Lunes a viernes; sábado y domingo solo si hay algo agendado.
   const dias = [0, 1, 2, 3, 4, 5, 6].map((i) => masDias(lunes, i))
-    .filter((d, i) => i < 5 || enSemana.some((e) => claveDia(new Date(e.entrevista!.fecha_hora!)) === claveDia(d)));
-  const horas = [...new Set([...data.etapa.horas, ...enSemana.map((e) => horaDe(e.entrevista!.fecha_hora!))])].sort();
+    .filter((d, i) => i < 5 || enSemanaTodos.some((e) => claveDia(new Date(e.entrevista!.fecha_hora!)) === claveDia(d)));
+  const horas = [...new Set([...data.etapa.horas, ...enSemanaTodos.map((e) => horaDe(e.entrevista!.fecha_hora!))])].sort();
   const bloqueoDia = (dia: string) => data.bloqueos.find((b) => b.fecha === dia && !b.hora);
   const bloqueoHora = (dia: string, hora: string) => data.bloqueos.find((b) => b.fecha === dia && b.hora === hora);
   const enCelda = (dia: string, hora: string) =>
     enSemana.filter((e) => claveDia(new Date(e.entrevista!.fecha_hora!)) === dia && horaDe(e.entrevista!.fecha_hora!) === hora);
 
-  // Por agendar: los que siguen en la etapa sin fecha (o con la entrevista cancelada).
-  const porAgendar = data.estudiantes.filter((e) => e.en_esta_etapa && !e.confirmado
-    && (!e.entrevista?.fecha_hora || e.entrevista.estado === 'CANCELADA'));
+  // Por agendar (del colegio elegido, o de todos), ordenados por colegio.
+  const porAgendar = visibles.filter(esPorAgendar)
+    .sort((a, b) => a.liceo.localeCompare(b.liceo, 'es') || a.apellido_paterno.localeCompare(b.apellido_paterno, 'es') || a.nombres.localeCompare(b.nombres, 'es'));
+  // Cuántos hay por color (dentro del colegio elegido) y la lista final con el filtro de color.
+  const estadoDe = (e: EstudianteAgenda): EstadoEntrevista => e.entrevista?.estado ?? 'POR_SOLICITAR';
+  const porEstado = (st: EstadoEntrevista) => porAgendar.filter((e) => estadoDe(e) === st).length;
+  const totalPendientes = colegios.reduce((n, c) => n + c.pendientes, 0);
+  const lista = estadoSel ? porAgendar.filter((e) => estadoDe(e) === estadoSel) : porAgendar;
+  // En la grilla, cuántos de otros colegios ocupan cada bloque (solo al filtrar).
+  const deOtros = (dia: string, hora: string) => colegio
+    ? enSemanaTodos.filter((e) => !idsVisibles.has(e.id) && e.entrevista!.estado !== 'CANCELADA'
+        && claveDia(new Date(e.entrevista!.fecha_hora!)) === dia && horaDe(e.entrevista!.fecha_hora!) === hora).length
+    : 0;
   // Choques automáticos: dos o más entrevistas activas (no canceladas) en el mismo día y hora, en cualquier semana.
   const porHorario = new Map<string, string[]>();
   for (const e of conEntrevista) {
@@ -160,12 +206,14 @@ export function Entrevistas() {
   }
   const enChoque = new Set([...porHorario.values()].filter((l) => l.length > 1).flat());
   // "Conflicto de horario" = los marcados a mano con ese estado + los que chocan en el calendario.
-  const conflictos = new Set([...data.estudiantes.filter((e) => e.entrevista?.estado === 'CONFLICTO').map((e) => e.id), ...enChoque]);
+  // Los choques se calculan con todos los colegios (dos entrevistas a la misma hora chocan sea del colegio que sea).
+  const enChoqueVis = new Set([...enChoque].filter((id) => idsVisibles.has(id)));
+  const conflictos = new Set([...visibles.filter((e) => e.entrevista?.estado === 'CONFLICTO').map((e) => e.id), ...enChoqueVis]);
   const etapaVista = proceso?.etapas.find((x) => x.id === data.etapa.id);
   // Rondas de la etapa de entrevistas (por defecto 2). Con una sola ronda la lista tiene una etapa sin número de ronda.
   const rondas = etapaVista?.clave === 'ENTREVISTA' ? (proceso?.etapas ?? []).filter((x) => x.clave === 'ENTREVISTA') : [];
   const rondasEnCurso = rondas.some((x) => x.estado === 'ACTIVA');
-  const cuenta = (s: EstadoEntrevista) => data.estudiantes.filter((e) => (e.entrevista?.estado ?? (e.en_esta_etapa ? 'POR_SOLICITAR' : null)) === s).length;
+  const cuenta = (s: EstadoEntrevista) => visibles.filter((e) => (e.entrevista?.estado ?? (e.en_esta_etapa ? 'POR_SOLICITAR' : null)) === s).length;
   const etiquetaSemana = `${lunes.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })} – ${masDias(lunes, 4).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
   return (
@@ -211,7 +259,7 @@ export function Entrevistas() {
           <span key={s} className={`rounded-md border px-2 py-1 ${ESTADOS[s].chip}`}
             title={s === 'CONFLICTO' ? 'Estudiantes marcados con este estado más los que tienen otra entrevista en el mismo día y hora (borde morado en el calendario)' : undefined}>
             {ESTADOS[s].texto} · <strong>{s === 'CONFLICTO' ? conflictos.size : cuenta(s)}</strong>
-            {s === 'CONFLICTO' && enChoque.size > 0 && <span className="opacity-80"> ({enChoque.size} en el mismo horario)</span>}
+            {s === 'CONFLICTO' && enChoqueVis.size > 0 && <span className="opacity-80"> ({enChoqueVis.size} en el mismo horario)</span>}
           </span>
         ))}
       </div>
@@ -224,6 +272,12 @@ export function Entrevistas() {
         <button className="btn-secundario btn-chico" onClick={() => setSemana(lunesDe(new Date()))}>Hoy</button>
         <input type="date" className="input w-auto py-1 text-xs" aria-label="Ir a una fecha"
           onChange={(ev) => ev.target.value && setSemana(lunesDe(new Date(`${ev.target.value}T12:00:00`)))} />
+        {colegio && (
+          <span className="inline-flex items-center gap-1 rounded-full border border-marca-200 bg-marca-50 px-2.5 py-0.5 text-xs text-marca-800" title="El calendario muestra solo a este colegio">
+            {corto(colegioNombre)}
+            <button className="font-bold hover:text-marca-950" onClick={() => elegirColegio('')} aria-label="Ver todos los colegios">✕</button>
+          </span>
+        )}
         {/* Horarios de los bloques del calendario: se cambian con el botón (antes era un enlace pequeño). */}
         <span className="ml-auto flex items-center gap-2 text-sm text-gray-600">
           <span>Bloques: <strong className="font-semibold text-gray-800">{data.etapa.horas.join(' · ')}</strong></span>
@@ -291,6 +345,9 @@ export function Entrevistas() {
                             <div className="rounded border border-dashed border-marca-400 px-1 py-1 text-xs text-marca-700">Soltar: {arrastrando.nombres} {arrastrando.apellido_paterno}</div>
                           )}
                           {choque && <div className="text-[11px] font-medium text-purple-700">⚠ {activas.length} en el mismo horario</div>}
+                          {deOtros(dia, h) > 0 && (
+                            <div className="text-[11px] text-gray-400" title="Ese bloque ya lo ocupa alguien de otro colegio">+{deOtros(dia, h)} de otro colegio</div>
+                          )}
                           {!bh && !activas.length && !(sobre === `${dia} ${h}` && arrastrando) && (
                             <button onClick={() => setCelda({ dia, hora: h })}
                               className="w-full rounded border border-dashed border-transparent px-1 py-1 text-left text-xs text-gray-300 group-hover:border-gray-300 group-hover:text-gray-500">
@@ -309,24 +366,43 @@ export function Entrevistas() {
 
         {/* Por agendar */}
         <aside className="tarjeta h-fit">
-          <div className="border-b border-gray-200 px-4 py-2.5">
-            <h2 className="subtitulo">Por agendar ({porAgendar.length})</h2>
-            <p className="text-xs text-gray-500">Siguen en la etapa y no tienen fecha. Arrástralos a un bloque del calendario o haz clic para elegir la fecha.</p>
+          <div className="space-y-1.5 border-b border-gray-200 px-3 py-2.5">
+            <h2 className="subtitulo">Por agendar ({lista.length})</h2>
+            <select aria-label="Colegio" className="input w-full min-w-0 py-1 text-xs" value={colegio}
+              title={colegio ? colegioNombre : 'Todos los colegios'} onChange={(ev) => elegirColegio(ev.target.value)}>
+              <option value="">Todos los colegios · {totalPendientes} sin fecha</option>
+              {colegios.map((c) => <option key={c.codigo} value={c.codigo}>{corto(c.nombre)} · {c.pendientes} sin fecha</option>)}
+            </select>
+            <select aria-label="Color (estado)" className="input w-full min-w-0 py-1 text-xs" value={estadoSel}
+              onChange={(ev) => setEstadoSel(ev.target.value as EstadoEntrevista | '')}>
+              <option value="">Todos los colores ({porAgendar.length})</option>
+              {ORDEN_ESTADOS.map((st) => <option key={st} value={st}>{CUADRO[st]} {ESTADOS[st].texto} ({porEstado(st)})</option>)}
+            </select>
+            <p className="text-[11px] leading-snug text-gray-500">Sin fecha. Arrastra a un bloque o haz clic.</p>
           </div>
           <ul className="max-h-[520px] divide-y divide-gray-100 overflow-y-auto">
-            {porAgendar.length === 0 && <li><Vacio>Todos tienen fecha.</Vacio></li>}
-            {porAgendar.map((e) => {
-              const s = e.entrevista?.estado ?? 'POR_SOLICITAR';
+            {lista.length === 0 && <li><Vacio>{colegio || estadoSel ? 'Nadie con este filtro.' : 'Todos tienen fecha.'}</Vacio></li>}
+            {lista.map((e, i) => {
+              const s = estadoDe(e);
+              // Sin filtro de colegio, un encabezado por colegio con su cantidad.
+              const encabezado = !colegio && (i === 0 || lista[i - 1].liceo_codigo !== e.liceo_codigo);
               return (
-                <li key={e.id} {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
-                  <button className="flex w-full cursor-grab items-start gap-2 px-4 py-2 text-left text-sm hover:bg-gray-50 active:cursor-grabbing" onClick={() => setEditando({ e })}>
-                    <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${ESTADOS[s].punto}`} title={ESTADOS[s].texto} />
-                    <span className="min-w-0">
-                      <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}</span>
-                      <span className="block truncate text-xs text-gray-400">{e.codigo} · {e.liceo}</span>
-                    </span>
-                  </button>
-                </li>
+                <Fragment key={e.id}>
+                  {encabezado && (
+                    <li className="sticky top-0 z-10 truncate bg-gray-50 px-3 py-1 text-xs font-semibold text-gray-600" title={e.liceo}>
+                      {corto(e.liceo)} ({lista.filter((x) => x.liceo_codigo === e.liceo_codigo).length})
+                    </li>
+                  )}
+                  <li {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
+                    <button className="flex w-full cursor-grab items-start gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 active:cursor-grabbing" onClick={() => setEditando({ e })}>
+                      <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${ESTADOS[s].punto}`} title={ESTADOS[s].texto} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}</span>
+                        <span className="block truncate text-xs text-gray-400">{e.codigo}</span>
+                      </span>
+                    </button>
+                  </li>
+                </Fragment>
               );
             })}
           </ul>
@@ -338,7 +414,7 @@ export function Entrevistas() {
           onCerrar={() => setEditando(null)} />
       )}
       {celda && (
-        <AccionCelda calendario={data} dia={celda.dia} hora={celda.hora} porAgendar={porAgendar}
+        <AccionCelda calendario={data} dia={celda.dia} hora={celda.hora} porAgendar={porAgendar} colegio={colegio ? colegioNombre : ''}
           onAgendar={(e) => { setCelda(null); setEditando({ e, dia: celda.dia, hora: celda.hora ?? undefined }); }}
           onCerrar={() => setCelda(null)} />
       )}
@@ -459,8 +535,8 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
 }
 
 /** Clic en un bloque libre (agendar o bloquear) o en el nombre de un día (bloquear el día completo). */
-function AccionCelda({ calendario, dia, hora, porAgendar, onAgendar, onCerrar }: {
-  calendario: CalendarioEntrevistas; dia: string; hora: string | null; porAgendar: EstudianteAgenda[];
+function AccionCelda({ calendario, dia, hora, porAgendar, colegio, onAgendar, onCerrar }: {
+  calendario: CalendarioEntrevistas; dia: string; hora: string | null; porAgendar: EstudianteAgenda[]; colegio: string;
   onAgendar: (e: EstudianteAgenda) => void; onCerrar: () => void;
 }) {
   const avisar = useAviso();
@@ -494,8 +570,8 @@ function AccionCelda({ calendario, dia, hora, porAgendar, onAgendar, onCerrar }:
           <>
             {hora && (
               <section>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Agendar a</h3>
-                {porAgendar.length === 0 ? <p className="text-gray-500">No quedan estudiantes por agendar en esta etapa.</p> : (
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Agendar a{colegio && <span className="font-normal normal-case"> · solo {colegio}</span>}</h3>
+                {porAgendar.length === 0 ? <p className="text-gray-500">{colegio ? 'No quedan estudiantes por agendar en este colegio.' : 'No quedan estudiantes por agendar en esta etapa.'}</p> : (
                   <>
                     <input className="input mb-2 py-1.5" placeholder="Buscar por nombre, Id o liceo…" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
                     <ul className="max-h-60 divide-y divide-gray-100 overflow-y-auto rounded-md border border-gray-200">
