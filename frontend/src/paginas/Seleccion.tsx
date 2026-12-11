@@ -406,7 +406,7 @@ function FilaFinalista({ f, soloLectura, ocupado, comparar, sinCupoParaComparar,
               {e.pauta
                 ? <button className="btn-word btn-chico" onClick={() => bajar(e)} title={`Pauta completada de ${e.etapa} · subida ${fecha(e.pauta.subido_en)}`}><Icono tipo="bajar" /> {etiquetaEntrevista(e.etapa)}</button>
                 : <span className="text-gray-400" title={`Sin pauta completada de ${e.etapa}`}>{etiquetaEntrevista(e.etapa)} · sin Word</span>}
-              {e.estado && <span className={`whitespace-nowrap rounded border px-1 py-0.5 text-[10px] ${ESTADOS[e.estado].chip}`}>{ESTADOS[e.estado].texto}</span>}
+              {e.estado && (e.fecha_hora || e.estado !== 'POR_SOLICITAR') && <span className={`whitespace-nowrap rounded border px-1 py-0.5 text-[10px] ${ESTADOS[e.estado].chip}`}>{ESTADOS[e.estado].texto}</span>}
             </div>
           ))}
         </div>
@@ -731,7 +731,7 @@ function BloqueEntrevista({ f, e, soloLectura, onCambio }: { f: Finalista; e: En
         onChange={(ev) => { const a = ev.target.files?.[0]; ev.target.value = ''; if (a) subir(a); }} />
       <div className="flex flex-wrap items-center gap-2">
         <strong>{e.etapa}</strong>
-        {e.estado && <span className={`rounded border px-1.5 py-0.5 text-xs ${ESTADOS[e.estado].chip}`}>{ESTADOS[e.estado].texto}</span>}
+        {e.estado && (e.fecha_hora || e.estado !== 'POR_SOLICITAR') && <span className={`rounded border px-1.5 py-0.5 text-xs ${ESTADOS[e.estado].chip}`}>{ESTADOS[e.estado].texto}</span>}
         {e.fecha_hora && <span className="text-xs text-gray-500">{fecha(e.fecha_hora)}</span>}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
           {e.pauta

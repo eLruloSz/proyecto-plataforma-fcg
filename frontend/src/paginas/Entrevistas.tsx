@@ -8,20 +8,33 @@ import { DescargarPautas } from './DescargarPautas';
 import { useEtapa } from '../etapa';
 import { Caja, Cargando, ErrorCarga, fecha, Icono, Modal, useAviso, Vacio } from '../ui';
 
-/** Mismos estados y colores que la planilla de la fundación. */
+/**
+ * Los colores siguen el flujo real, de izquierda a derecha:
+ * Agendada → Enviada al colegio → Colegio aceptó → Confirmada → Realizada. Gris = se cayó (con motivo).
+ * Sin fecha no hay color (es la ausencia de fecha, no un estado).
+ */
 export const ESTADOS: Record<EstadoEntrevista, { texto: string; chip: string; punto: string }> = {
-  POR_SOLICITAR: { texto: 'Por solicitar', chip: 'bg-yellow-200 text-yellow-950 border-yellow-300', punto: 'bg-yellow-300' },
-  SOLICITADA: { texto: 'Solicitada', chip: 'bg-orange-300 text-orange-950 border-orange-400', punto: 'bg-orange-400' },
-  CONFIRMADA: { texto: 'Visita confirmada', chip: 'bg-green-600 text-white border-green-700', punto: 'bg-green-600' },
+  POR_SOLICITAR: { texto: 'Agendada', chip: 'bg-yellow-200 text-yellow-950 border-yellow-300', punto: 'bg-yellow-300' },
+  SOLICITADA: { texto: 'Enviada al colegio', chip: 'bg-orange-300 text-orange-950 border-orange-400', punto: 'bg-orange-400' },
+  ACEPTADA_COLEGIO: { texto: 'Colegio aceptó', chip: 'bg-violet-500 text-white border-violet-600', punto: 'bg-violet-500' },
+  CONFIRMADA: { texto: 'Confirmada', chip: 'bg-green-600 text-white border-green-700', punto: 'bg-green-600' },
   REALIZADA: { texto: 'Realizada', chip: 'bg-sky-500 text-white border-sky-600', punto: 'bg-sky-500' },
   CANCELADA: { texto: 'Cancelada', chip: 'bg-gray-300 text-gray-600 border-gray-400', punto: 'bg-gray-400' },
-  CONFLICTO: { texto: 'Conflicto de horario', chip: 'bg-purple-600 text-white border-purple-700', punto: 'bg-purple-600' },
 };
 const ORDEN_ESTADOS = Object.keys(ESTADOS) as EstadoEntrevista[];
 /** Cuadrito de color para las listas desplegables (que no pueden llevar colores propios). */
-const CUADRO: Record<EstadoEntrevista, string> = { POR_SOLICITAR: '🟨', SOLICITADA: '🟧', CONFIRMADA: '🟩', REALIZADA: '🟦', CANCELADA: '⬜', CONFLICTO: '🟪' };
+const CUADRO: Record<EstadoEntrevista, string> = { POR_SOLICITAR: '🟨', SOLICITADA: '🟧', ACEPTADA_COLEGIO: '🟪', CONFIRMADA: '🟩', REALIZADA: '🟦', CANCELADA: '⬜' };
+const MOTIVOS = ['Colegio no puede', 'Estudiante no puede', 'Conflicto de horario', 'Cancelada por la fundación', 'No se presentó', 'Otro'];
+/** Estados en que el colegio o el estudiante ya conocen la fecha (mover la entrevista pide confirmación). */
+const YA_INFORMADAS: EstadoEntrevista[] = ['SOLICITADA', 'ACEPTADA_COLEGIO', 'CONFIRMADA'];
 /** Nombre corto del colegio para espacios chicos: sin «Colegio»/«Liceo» al comienzo. */
 const corto = (n: string) => n.replace(/^(colegio|liceo|escuela|instituto)\s+/i, '');
+/** Color que se ve: sin fecha no hay color (null). */
+const estadoVisible = (e: EstudianteAgenda): EstadoEntrevista | null => {
+  const x = e.entrevista;
+  if (!x || (x.estado === 'POR_SOLICITAR' && !x.fecha_hora)) return null;
+  return x.estado;
+};
 const CLAVES_ENTREVISTA = ['ENTREVISTA', 'ENTREVISTA_COMITE'];
 
 // --- Fechas en hora local -----------------------------------------------------
@@ -29,6 +42,7 @@ const dos = (n: number) => String(n).padStart(2, '0');
 const claveDia = (d: Date) => `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}`;
 const lunesDe = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
 const masDias = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const fechaCorta = (iso: string) => `${new Date(iso).toLocaleDateString('es-CL', { weekday: 'short', day: 'numeric', month: 'short' })} · ${horaDe(iso)}`;
 const horaDe = (iso: string) => { const d = new Date(iso); return `${dos(d.getHours())}:${dos(d.getMinutes())}`; };
 const aIso = (dia: string, hora: string) => new Date(`${dia}T${hora}:00`).toISOString();
 const nombreDia = (d: Date) => d.toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' });
@@ -37,7 +51,7 @@ const nombre = (e: EstudianteAgenda) => `${e.nombres.split(' ')[0]} ${e.apellido
 function Chip({ estado, children, onClick, alerta }: { estado: EstadoEntrevista; children: ReactNode; onClick?: () => void; alerta?: boolean }) {
   return (
     <button onClick={onClick}
-      className={`w-full rounded-md border px-2 py-1 text-left text-xs leading-tight shadow-sm transition hover:brightness-95 ${ESTADOS[estado].chip} ${alerta ? 'ring-2 ring-purple-500 ring-offset-1' : ''}`}>
+      className={`w-full rounded-md border px-2 py-1 text-left text-xs leading-tight shadow-sm transition hover:brightness-95 ${ESTADOS[estado].chip} ${alerta ? 'ring-2 ring-red-500 ring-offset-1' : ''}`}>
       {children}
     </button>
   );
@@ -83,20 +97,18 @@ export function Entrevistas() {
   // Filtro por colegio (liceo_codigo; '' = todos). Se recuerda por etapa, igual que la semana.
   const [colegioSel, setColegioSel] = useState<{ etapa: string; codigo: string } | null>(null);
   // Filtro por color (estado) en "Por agendar".
-  const [estadoSel, setEstadoSel] = useState<EstadoEntrevista | ''>('');
+  const [estadoSel, setEstadoSel] = useState<EstadoEntrevista | 'SIN_FECHA' | ''>('');
+  // Mover una entrevista que ya se informó pide confirmación.
+  const [porMover, setPorMover] = useState<{ e: EstudianteAgenda; dia: string; hora: string } | null>(null);
   // Arrastrar y soltar: un estudiante de "Por agendar" (o una entrevista ya agendada) a un bloque.
   const avisar = useAviso();
   const aplicar = useGuardarCalendario(etapaId ?? '');
   const [arrastrando, setArrastrando] = useState<EstudianteAgenda | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
   const soltar = useMutation({
-    mutationFn: ({ e, dia, hora }: { e: EstudianteAgenda; dia: string; hora: string }) => {
-      const actual = e.entrevista;
-      // Igual que al agendar con clic: si estaba por solicitar (o cancelada) queda "solicitada"; si no, mantiene su estado.
-      const estado: EstadoEntrevista = !actual || actual.estado === 'POR_SOLICITAR' || actual.estado === 'CANCELADA' ? 'SOLICITADA' : actual.estado;
-      return api.put<CalendarioEntrevistas>(`/entrevistas/${etapaId}/estudiantes/${e.id}`,
-        { fechaHora: aIso(dia, hora), estado, comentario: actual?.comentario ?? null });
-    },
+    // Solo se manda la fecha: el servidor decide el estado (queda "Agendada"; si ya estaba informada, vuelve a ese punto).
+    mutationFn: ({ e, dia, hora }: { e: EstudianteAgenda; dia: string; hora: string }) =>
+      api.put<CalendarioEntrevistas>(`/entrevistas/${etapaId}/estudiantes/${e.id}`, { fechaHora: aIso(dia, hora) }),
     onSuccess: (c, { e, dia, hora }) => {
       aplicar(c);
       avisar(`${e.nombres} ${e.apellido_paterno}: ${new Date(aIso(dia, hora)).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'short' })}, ${hora} hrs`);
@@ -105,7 +117,7 @@ export function Entrevistas() {
   });
   /** Propiedades para que un elemento se pueda arrastrar. */
   const arrastrable = (e: EstudianteAgenda) => ({
-    draggable: true,
+    draggable: estadoVisible(e) !== 'REALIZADA',
     onDragStart: (ev: DragEvent) => { ev.dataTransfer.setData('text/plain', e.id); ev.dataTransfer.effectAllowed = 'move'; setArrastrando(e); },
     onDragEnd: () => { setArrastrando(null); setSobre(null); },
   });
@@ -122,7 +134,11 @@ export function Entrevistas() {
         if (!e) return;
         const ya = e.entrevista?.fecha_hora && e.entrevista.estado !== 'CANCELADA'
           && claveDia(new Date(e.entrevista.fecha_hora)) === dia && horaDe(e.entrevista.fecha_hora) === hora;
-        if (!ya) soltar.mutate({ e, dia, hora });
+        if (ya) return;
+        const st = estadoVisible(e);
+        if (st === 'REALIZADA') { avisar('Una entrevista realizada no se puede mover. Si fue un error, ábrela y cámbiala a «Confirmada».', 'error'); return; }
+        if (st && YA_INFORMADAS.includes(st)) { setPorMover({ e, dia, hora }); return; }
+        soltar.mutate({ e, dia, hora });
       },
     };
   };
@@ -155,9 +171,9 @@ export function Entrevistas() {
   if (error || !data) return <ErrorCarga error={error} />;
 
   const lunes = semana;
-  // Los que siguen en la etapa sin fecha (o con la entrevista cancelada).
+  // Por agendar: los que siguen en la etapa sin fecha (sin color) o con la entrevista cancelada (gris).
   const esPorAgendar = (e: EstudianteAgenda) => e.en_esta_etapa && !e.confirmado
-    && (!e.entrevista?.fecha_hora || e.entrevista.estado === 'CANCELADA');
+    && (estadoVisible(e) === null || e.entrevista?.estado === 'CANCELADA');
   // Colegios de la etapa, con cuántos estudiantes tienen y cuántos faltan por agendar.
   const colegios = [...data.estudiantes.filter((e) => e.en_esta_etapa).reduce((m, e) => {
     const c = m.get(e.liceo_codigo) ?? { codigo: e.liceo_codigo, nombre: e.liceo, total: 0, pendientes: 0 };
@@ -184,14 +200,28 @@ export function Entrevistas() {
   const enCelda = (dia: string, hora: string) =>
     enSemana.filter((e) => claveDia(new Date(e.entrevista!.fecha_hora!)) === dia && horaDe(e.entrevista!.fecha_hora!) === hora);
 
-  // Por agendar (del colegio elegido, o de todos), ordenados por colegio.
-  const porAgendar = visibles.filter(esPorAgendar)
-    .sort((a, b) => a.liceo.localeCompare(b.liceo, 'es') || a.apellido_paterno.localeCompare(b.apellido_paterno, 'es') || a.nombres.localeCompare(b.nombres, 'es'));
-  // Cuántos hay por color (dentro del colegio elegido) y la lista final con el filtro de color.
-  const estadoDe = (e: EstudianteAgenda): EstadoEntrevista => e.entrevista?.estado ?? 'POR_SOLICITAR';
-  const porEstado = (st: EstadoEntrevista) => porAgendar.filter((e) => estadoDe(e) === st).length;
+  // A quién ofrece el modal «+ agendar»: los por agendar del colegio elegido (o de todos), por colegio.
+  const alfa = (a: EstudianteAgenda, b: EstudianteAgenda) =>
+    a.liceo.localeCompare(b.liceo, 'es') || a.apellido_paterno.localeCompare(b.apellido_paterno, 'es') || a.nombres.localeCompare(b.nombres, 'es');
+  const porAgendar = visibles.filter(esPorAgendar).sort(alfa);
+  // Panel «Estudiantes»: todos los de la etapa (del colegio elegido), sin fecha primero y luego por fecha.
+  const delPanel = visibles.filter((e) => e.en_esta_etapa || e.entrevista);
+  const cuantos = (st: EstadoEntrevista | null) => delPanel.filter((e) => estadoVisible(e) === st).length;
+  const sinFechaN = visibles.filter((e) => e.en_esta_etapa && !e.confirmado && estadoVisible(e) === null).length;
   const totalPendientes = colegios.reduce((n, c) => n + c.pendientes, 0);
-  const lista = estadoSel ? porAgendar.filter((e) => estadoDe(e) === estadoSel) : porAgendar;
+  const lista = delPanel
+    .filter((e) => !estadoSel || (estadoSel === 'SIN_FECHA' ? estadoVisible(e) === null : estadoVisible(e) === estadoSel))
+    .sort((a, b) => a.liceo.localeCompare(b.liceo, 'es')
+      || (+!!a.entrevista?.fecha_hora - +!!b.entrevista?.fecha_hora)
+      || (a.entrevista?.fecha_hora ?? '').localeCompare(b.entrevista?.fecha_hora ?? '')
+      || alfa(a, b));
+  const detalle = (e: EstudianteAgenda) => {
+    const x = e.entrevista;
+    const st = estadoVisible(e);
+    if (st === null) return 'sin fecha';
+    if (st === 'CANCELADA') return `cancelada${x?.fecha_hora ? ` · era ${fechaCorta(x.fecha_hora)}` : ''}${x?.motivo ? ` · ${x.motivo}` : ''}`;
+    return x?.fecha_hora ? fechaCorta(x.fecha_hora) : ESTADOS[st].texto;
+  };
   // En la grilla, cuántos de otros colegios ocupan cada bloque (solo al filtrar).
   const deOtros = (dia: string, hora: string) => colegio
     ? enSemanaTodos.filter((e) => !idsVisibles.has(e.id) && e.entrevista!.estado !== 'CANCELADA'
@@ -205,15 +235,13 @@ export function Entrevistas() {
     porHorario.set(k, [...(porHorario.get(k) ?? []), e.id]);
   }
   const enChoque = new Set([...porHorario.values()].filter((l) => l.length > 1).flat());
-  // "Conflicto de horario" = los marcados a mano con ese estado + los que chocan en el calendario.
   // Los choques se calculan con todos los colegios (dos entrevistas a la misma hora chocan sea del colegio que sea).
   const enChoqueVis = new Set([...enChoque].filter((id) => idsVisibles.has(id)));
-  const conflictos = new Set([...visibles.filter((e) => e.entrevista?.estado === 'CONFLICTO').map((e) => e.id), ...enChoqueVis]);
   const etapaVista = proceso?.etapas.find((x) => x.id === data.etapa.id);
   // Rondas de la etapa de entrevistas (por defecto 2). Con una sola ronda la lista tiene una etapa sin número de ronda.
   const rondas = etapaVista?.clave === 'ENTREVISTA' ? (proceso?.etapas ?? []).filter((x) => x.clave === 'ENTREVISTA') : [];
   const rondasEnCurso = rondas.some((x) => x.estado === 'ACTIVA');
-  const cuenta = (s: EstadoEntrevista) => visibles.filter((e) => (e.entrevista?.estado ?? (e.en_esta_etapa ? 'POR_SOLICITAR' : null)) === s).length;
+  const cuenta = (s: EstadoEntrevista) => visibles.filter((e) => estadoVisible(e) === s).length;
   const etiquetaSemana = `${lunes.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })} – ${masDias(lunes, 4).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
   return (
@@ -253,15 +281,16 @@ export function Entrevistas() {
           onBajadas={(claves) => setPautasBajadas((s) => new Set([...s, ...claves]))} onCerrar={() => setVerPautas(false)} />
       )}
 
-      {/* Leyenda con totales */}
+      {/* Leyenda con totales: sin fecha + el flujo en orden + choques de horario */}
       <div className="flex flex-wrap gap-2 text-xs">
+        <span className="rounded-md border border-gray-300 bg-white px-2 py-1 text-gray-600">Sin fecha · <strong>{sinFechaN}</strong></span>
         {ORDEN_ESTADOS.map((s) => (
-          <span key={s} className={`rounded-md border px-2 py-1 ${ESTADOS[s].chip}`}
-            title={s === 'CONFLICTO' ? 'Estudiantes marcados con este estado más los que tienen otra entrevista en el mismo día y hora (borde morado en el calendario)' : undefined}>
-            {ESTADOS[s].texto} · <strong>{s === 'CONFLICTO' ? conflictos.size : cuenta(s)}</strong>
-            {s === 'CONFLICTO' && enChoqueVis.size > 0 && <span className="opacity-80"> ({enChoqueVis.size} en el mismo horario)</span>}
-          </span>
+          <span key={s} className={`rounded-md border px-2 py-1 ${ESTADOS[s].chip}`}>{ESTADOS[s].texto} · <strong>{cuenta(s)}</strong></span>
         ))}
+        {enChoqueVis.size > 0 && (
+          <span className="rounded-md border border-red-300 bg-red-50 px-2 py-1 text-red-700"
+            title="Dos o más entrevistas a la misma hora (borde rojo en el calendario)">⚠ Mismo horario · <strong>{enChoqueVis.size}</strong></span>
+        )}
       </div>
 
       {/* Navegación de semanas */}
@@ -336,15 +365,15 @@ export function Entrevistas() {
                           {lista.map((e) => (
                             <div key={e.id} {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
                               <Chip estado={e.entrevista!.estado} alerta={choque && e.entrevista!.estado !== 'CANCELADA'} onClick={() => setEditando({ e })}>
-                                <div className="truncate font-medium">{nombre(e)}</div>
-                                <div className="truncate opacity-80">{e.liceo_codigo}. {e.liceo}</div>
+                                <div className="truncate font-medium">{nombre(e)}{e.entrevista!.aviso_pendiente && <span title="Falta enviar un correo por este estudiante"> ✉</span>}</div>
+                                <div className="truncate opacity-80">{e.entrevista!.estado === 'CANCELADA' && e.entrevista!.motivo ? e.entrevista!.motivo : `${e.liceo_codigo}. ${e.liceo}`}</div>
                               </Chip>
                             </div>
                           ))}
                           {sobre === `${dia} ${h}` && arrastrando && (
                             <div className="rounded border border-dashed border-marca-400 px-1 py-1 text-xs text-marca-700">Soltar: {arrastrando.nombres} {arrastrando.apellido_paterno}</div>
                           )}
-                          {choque && <div className="text-[11px] font-medium text-purple-700">⚠ {activas.length} en el mismo horario</div>}
+                          {choque && <div className="text-[11px] font-medium text-red-700">⚠ {activas.length} en el mismo horario</div>}
                           {deOtros(dia, h) > 0 && (
                             <div className="text-[11px] text-gray-400" title="Ese bloque ya lo ocupa alguien de otro colegio">+{deOtros(dia, h)} de otro colegio</div>
                           )}
@@ -364,26 +393,27 @@ export function Entrevistas() {
           </table>
         </div>
 
-        {/* Por agendar */}
+        {/* Estudiantes: registro de todos (sin fecha primero); sirve también para agendar arrastrando */}
         <aside className="tarjeta h-fit">
           <div className="space-y-1.5 border-b border-gray-200 px-3 py-2.5">
-            <h2 className="subtitulo">Por agendar ({lista.length})</h2>
+            <h2 className="subtitulo">Estudiantes ({lista.length})</h2>
             <select aria-label="Colegio" className="input w-full min-w-0 py-1 text-xs" value={colegio}
               title={colegio ? colegioNombre : 'Todos los colegios'} onChange={(ev) => elegirColegio(ev.target.value)}>
-              <option value="">Todos los colegios · {totalPendientes} sin fecha</option>
-              {colegios.map((c) => <option key={c.codigo} value={c.codigo}>{corto(c.nombre)} · {c.pendientes} sin fecha</option>)}
+              <option value="">Todos los colegios · {totalPendientes} por agendar</option>
+              {colegios.map((c) => <option key={c.codigo} value={c.codigo}>{corto(c.nombre)} · {c.pendientes} por agendar</option>)}
             </select>
             <select aria-label="Color (estado)" className="input w-full min-w-0 py-1 text-xs" value={estadoSel}
-              onChange={(ev) => setEstadoSel(ev.target.value as EstadoEntrevista | '')}>
-              <option value="">Todos los colores ({porAgendar.length})</option>
-              {ORDEN_ESTADOS.map((st) => <option key={st} value={st}>{CUADRO[st]} {ESTADOS[st].texto} ({porEstado(st)})</option>)}
+              onChange={(ev) => setEstadoSel(ev.target.value as EstadoEntrevista | 'SIN_FECHA' | '')}>
+              <option value="">Todos los colores ({delPanel.length})</option>
+              <option value="SIN_FECHA">⚪ Sin fecha ({cuantos(null)})</option>
+              {ORDEN_ESTADOS.map((st) => <option key={st} value={st}>{CUADRO[st]} {ESTADOS[st].texto} ({cuantos(st)})</option>)}
             </select>
-            <p className="text-[11px] leading-snug text-gray-500">Sin fecha. Arrastra a un bloque o haz clic.</p>
+            <p className="text-[11px] leading-snug text-gray-500">Arrastra a un bloque o haz clic.</p>
           </div>
           <ul className="max-h-[520px] divide-y divide-gray-100 overflow-y-auto">
-            {lista.length === 0 && <li><Vacio>{colegio || estadoSel ? 'Nadie con este filtro.' : 'Todos tienen fecha.'}</Vacio></li>}
+            {lista.length === 0 && <li><Vacio>{colegio || estadoSel ? 'Nadie con este filtro.' : 'No hay estudiantes en esta etapa.'}</Vacio></li>}
             {lista.map((e, i) => {
-              const s = estadoDe(e);
+              const st = estadoVisible(e);
               // Sin filtro de colegio, un encabezado por colegio con su cantidad.
               const encabezado = !colegio && (i === 0 || lista[i - 1].liceo_codigo !== e.liceo_codigo);
               return (
@@ -393,12 +423,13 @@ export function Entrevistas() {
                       {corto(e.liceo)} ({lista.filter((x) => x.liceo_codigo === e.liceo_codigo).length})
                     </li>
                   )}
-                  <li {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
-                    <button className="flex w-full cursor-grab items-start gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50 active:cursor-grabbing" onClick={() => setEditando({ e })}>
-                      <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${ESTADOS[s].punto}`} title={ESTADOS[s].texto} />
+                  <li {...arrastrable(e)} className={`${st === 'REALIZADA' ? '' : 'cursor-grab active:cursor-grabbing'} ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
+                    <button className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50" onClick={() => setEditando({ e })}>
+                      <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${st ? ESTADOS[st].punto : 'border border-gray-400 bg-white'}`}
+                        title={st ? ESTADOS[st].texto : 'Sin fecha'} />
                       <span className="min-w-0">
-                        <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}</span>
-                        <span className="block truncate text-xs text-gray-400">{e.codigo}</span>
+                        <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}{e.entrevista?.aviso_pendiente && <span className="text-xs text-gray-500" title="Falta enviar un correo por este estudiante"> ✉ avisar</span>}</span>
+                        <span className="block truncate text-xs text-gray-400" title={detalle(e)}>{e.codigo} · {detalle(e)}</span>
                       </span>
                     </button>
                   </li>
@@ -409,6 +440,22 @@ export function Entrevistas() {
         </aside>
       </div>
 
+      {porMover && (() => {
+        const st = estadoVisible(porMover.e)!;
+        const quien = st === 'SOLICITADA' ? 'Ya se envió esta fecha al colegio.' : st === 'ACEPTADA_COLEGIO' ? 'El colegio ya aceptó esta fecha.' : 'Esta entrevista ya está confirmada.';
+        return (
+          <Modal titulo="¿Mover esta entrevista?" onCerrar={() => setPorMover(null)} ancho="max-w-md"
+            pie={<>
+              <button className="btn-secundario" onClick={() => setPorMover(null)}>No mover</button>
+              <button className="btn-primario" onClick={() => { soltar.mutate(porMover); setPorMover(null); }}>Sí, mover</button>
+            </>}>
+            <div className="space-y-2 text-sm text-gray-700">
+              <p><strong>{porMover.e.nombres} {porMover.e.apellido_paterno}</strong> · <span className={`rounded border px-1.5 py-0.5 text-xs ${ESTADOS[st].chip}`}>{ESTADOS[st].texto}</span></p>
+              <p>{quien} Si la mueves vuelve a <strong>Agendada</strong> y habrá que enviarla de nuevo al colegio.</p>
+            </div>
+          </Modal>
+        );
+      })()}
       {editando && (
         <EditarEntrevista calendario={data} estudiante={editando.e} diaInicial={editando.dia} horaInicial={editando.hora}
           onCerrar={() => setEditando(null)} />
@@ -453,15 +500,25 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
   const actual = e.entrevista;
   const [dia, setDia] = useState(diaInicial ?? (actual?.fecha_hora ? claveDia(new Date(actual.fecha_hora)) : ''));
   const [hora, setHora] = useState(horaInicial ?? (actual?.fecha_hora ? horaDe(actual.fecha_hora) : calendario.etapa.horas[0] ?? '10:00'));
-  // Al agendar en un bloque, la entrevista queda "solicitada" (si estaba por solicitar).
-  const [estado, setEstado] = useState<EstadoEntrevista>(
-    diaInicial && (!actual || actual.estado === 'POR_SOLICITAR' || actual.estado === 'CANCELADA') ? 'SOLICITADA' : actual?.estado ?? 'POR_SOLICITAR');
+  // Agendar deja la entrevista en «Agendada» (amarillo). El estado solo se manda si la persona lo cambia: el servidor aplica el flujo.
+  const estadoInicial: EstadoEntrevista = actual?.estado ?? 'POR_SOLICITAR';
+  const [estado, setEstado] = useState<EstadoEntrevista>(estadoInicial);
+  const [motivo, setMotivo] = useState(actual?.motivo ?? '');
+  const [avisado, setAvisado] = useState(false);
   const [comentario, setComentario] = useState(actual?.comentario ?? '');
+  const realizada = estadoInicial === 'REALIZADA' && estado === 'REALIZADA';
+  const fechaCambia = !!dia && !!actual?.fecha_hora && aIso(dia, hora) !== new Date(actual.fecha_hora).toISOString();
+  const cancelaSinMotivo = estado === 'CANCELADA' && estadoInicial !== 'CANCELADA' && !motivo;
 
   const guardar = useMutation({
     mutationFn: (quitar?: boolean) => api.put<CalendarioEntrevistas>(`/entrevistas/${calendario.etapa.id}/estudiantes/${e.id}`, quitar
-      ? { fechaHora: null, estado: 'POR_SOLICITAR', comentario: comentario || null }
-      : { fechaHora: dia ? aIso(dia, hora) : null, estado, comentario: comentario || null }),
+      ? { fechaHora: null, comentario: comentario || null }
+      : {
+        fechaHora: dia ? aIso(dia, hora) : null, comentario: comentario || null,
+        ...(estado !== estadoInicial ? { estado } : {}),
+        ...(estado === 'CANCELADA' && motivo ? { motivo } : {}),
+        ...(avisado ? { avisoPendiente: false } : {}),
+      }),
     onSuccess: (c, quitar) => { aplicar(c); avisar(quitar ? 'Entrevista quitada del calendario' : 'Entrevista guardada'); onCerrar(); },
     onError: (err: Error) => avisar(err.message, 'error'),
   });
@@ -472,7 +529,7 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
       pie={<>
         {actual?.fecha_hora && <button className="mr-auto text-sm text-red-700 hover:underline" onClick={() => guardar.mutate(true)}>Quitar del calendario</button>}
         <button className="btn-secundario" onClick={onCerrar}>Cancelar</button>
-        <button className="btn-primario" disabled={guardar.isPending || (!!dia && !hora)} onClick={() => guardar.mutate(false)}>Guardar</button>
+        <button className="btn-primario" disabled={guardar.isPending || (!!dia && !hora) || cancelaSinMotivo} onClick={() => guardar.mutate(false)}>Guardar</button>
       </>}>
       <div className="space-y-4 text-sm">
         <div className="rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-600">
@@ -487,26 +544,53 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className="label">Día</span>
-            <input type="date" className="input py-1.5" value={dia} onChange={(ev) => setDia(ev.target.value)} />
+            <input type="date" className="input py-1.5" value={dia} disabled={realizada} onChange={(ev) => setDia(ev.target.value)} />
           </label>
           <label className="block">
             <span className="label">Hora</span>
-            <select className="input py-1.5" value={hora} onChange={(ev) => setHora(ev.target.value)} disabled={!dia}>
+            <select className="input py-1.5" value={hora} onChange={(ev) => setHora(ev.target.value)} disabled={!dia || realizada}>
               {horasDisponibles.map((h) => <option key={h} value={h}>{h} hrs</option>)}
             </select>
           </label>
         </div>
+        {realizada && <p className="-mt-2 text-xs text-gray-500">Una entrevista realizada no se mueve. Si fue un error, cámbiala a «Confirmada».</p>}
+        {fechaCambia && estado === estadoInicial && YA_INFORMADAS.includes(estadoInicial) && (
+          <p className="-mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            Al cambiar la fecha vuelve a <strong>Agendada</strong>: habrá que enviarla de nuevo al colegio.
+          </p>
+        )}
         <div>
           <span className="label">Estado</span>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-            {ORDEN_ESTADOS.map((s) => (
-              <button key={s} onClick={() => setEstado(s)} aria-pressed={estado === s}
-                className={`rounded-md border px-2 py-1.5 text-xs ${estado === s ? `${ESTADOS[s].chip} font-semibold ring-2 ring-gray-900 ring-offset-1` : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}>
-                {ESTADOS[s].texto}
-              </button>
-            ))}
+            {ORDEN_ESTADOS.map((s) => {
+              // Sin fecha solo puede estar «Agendada» (sin color) o cancelada.
+              const bloqueado = !dia && s !== 'POR_SOLICITAR' && s !== 'CANCELADA';
+              return (
+                <button key={s} onClick={() => setEstado(s)} aria-pressed={estado === s} disabled={bloqueado}
+                  title={bloqueado ? 'Primero ponle fecha' : undefined}
+                  className={`rounded-md border px-2 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-40 ${estado === s ? `${ESTADOS[s].chip} font-semibold ring-2 ring-gray-900 ring-offset-1` : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}>
+                  {s === 'POR_SOLICITAR' && !dia ? 'Sin fecha' : ESTADOS[s].texto}
+                </button>
+              );
+            })}
           </div>
         </div>
+        {estado === 'CANCELADA' && (
+          <label className="block">
+            <span className="label">Motivo de la cancelación</span>
+            <select className="input py-1.5" value={motivo} onChange={(ev) => setMotivo(ev.target.value)}>
+              <option value="">Elige un motivo…</option>
+              {MOTIVOS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
+        )}
+        {actual?.aviso_pendiente && (
+          <label className="flex items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-700">
+            <input type="checkbox" className="mt-0.5" checked={avisado} onChange={(ev) => setAvisado(ev.target.checked)} />
+            <span>✉ Falta enviar un correo por este estudiante. Marca esto cuando ya se avisó.</span>
+          </label>
+        )}
+        {actual?.fecha_anterior && <p className="text-xs text-gray-500">Fecha anterior: {fechaCorta(actual.fecha_anterior)}</p>}
         <label className="block">
           <span className="label">Comentarios</span>
           <textarea rows={3} className="input" placeholder="Ej: viene con su apoderada; pidió cambiar al jueves" value={comentario} onChange={(ev) => setComentario(ev.target.value)} />

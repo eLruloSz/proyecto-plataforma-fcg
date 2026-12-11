@@ -316,8 +316,16 @@ export interface TareasEtapa {
 }
 
 // --- Calendario de entrevistas ----------------------------------------------
-export type EstadoEntrevista = 'POR_SOLICITAR' | 'SOLICITADA' | 'CONFIRMADA' | 'REALIZADA' | 'CANCELADA' | 'CONFLICTO';
-export interface EntrevistaAgenda { fecha_hora: string | null; estado: EstadoEntrevista; comentario: string | null; actualizado_en: string }
+export type EstadoEntrevista = 'POR_SOLICITAR' | 'SOLICITADA' | 'ACEPTADA_COLEGIO' | 'CONFIRMADA' | 'REALIZADA' | 'CANCELADA';
+export interface EntrevistaAgenda {
+  fecha_hora: string | null; estado: EstadoEntrevista; comentario: string | null; actualizado_en: string;
+  /** Por qué quedó cancelada (gris). */
+  motivo?: string | null;
+  /** Fecha que tenía antes de moverla o reagendarla. */
+  fecha_anterior?: string | null;
+  /** Falta enviar un correo por este estudiante. */
+  aviso_pendiente?: boolean;
+}
 export interface EstudianteAgenda {
   id: string; codigo: string; nombres: string; apellido_paterno: string; apellido_materno: string | null;
   email: string | null; telefono: string | null; liceo_codigo: string; liceo: string;
