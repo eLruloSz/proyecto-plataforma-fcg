@@ -1,18 +1,18 @@
 import { ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api, Dashboard as D, GRUPOS, TareasEtapa } from '../api';
+import { api, CalendarioEntrevistas, Dashboard as D, TareasEtapa } from '../api';
 import { useEtapa } from '../etapa';
-import { Caja, Cargando, ErrorCarga, EtiquetaParticipacion, fecha } from '../ui';
+import { Caja, Cargando, ErrorCarga, EtiquetaParticipacion } from '../ui';
 import { TerminarEtapa } from './TerminarEtapa';
 import { SeguimientoInicio } from './SeguimientoCompacto';
 import { Tareas, usePanelTareas } from './TareasEtapa';
 
 // El Inicio de TODAS las etapas tiene la misma forma, en tres bloques que dicen de qué hablan:
-//   1. General      → todo el proceso: el cuadro "Avance por etapa" (igual en todas las etapas).
-//   2. Esta etapa   → la foto de la etapa que se está mirando: llegaron / avanzan / no avanzan / sin decidir.
-//   3. Pendiente    → solo lo que falta hacer, con un enlace para resolverlo.
-// Lo propio de una etapa (ej. liceos en la invitación) va dentro de "Esta etapa", nunca suelto.
+// El Inicio habla SOLO de la etapa que se está mirando:
+//   1. Esta etapa   → la foto de la etapa: llegaron / avanzan / no avanzan / sin decidir.
+//   2. Pendiente    → lo que falta en esta etapa (liceos atrasados, entrevistas por agendar…).
+// Lo general (Avance del proceso) tiene su pantalla; los correos esperando respuesta, su pestaña en Comunicación.
 
 function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; detalle?: string; tono?: string }) {
   return (
@@ -25,7 +25,6 @@ function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; 
 }
 
 const ETIQUETAS = {
-  general: { texto: 'General', clase: 'bg-[#3FAE5A] text-white' },
   etapa: { texto: 'Esta etapa', clase: 'bg-[#ED7D31] text-white' },
   pendiente: { texto: 'Pendiente', clase: 'bg-yellow-400 text-yellow-950' },
 } as const;
@@ -100,29 +99,6 @@ function AvanceProceso({ data, etapaId }: { data: D; etapaId?: string }) {
   );
 }
 
-function CorreosPendientes({ data }: { data: D }) {
-  if (data.correosPendientes.length === 0) return null;
-  return (
-    <div>
-      <h3 className="mb-2 text-xs font-semibold text-gray-600">Correos esperando respuesta <span className="font-normal text-gray-400">(de todo el proceso)</span></h3>
-      <div className="tarjeta divide-y divide-gray-100">
-        {data.correosPendientes.map((c) => (
-          <Link key={c.id} to={`/comunicacion/envios/${c.id}`} className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-gray-50">
-            <div className="min-w-0">
-              <div className="truncate text-sm text-gray-800">{c.asunto}</div>
-              <div className="text-xs text-gray-400">{GRUPOS[c.grupo]} · {fecha(c.enviado_en)}</div>
-            </div>
-            <div className="whitespace-nowrap text-sm">
-              <span className="font-semibold text-yellow-700">{c.sin_respuesta}</span>
-              <span className="text-gray-400"> de {c.total} sin responder</span>
-            </div>
-          </Link>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** Foto de la etapa: lo mismo en todas (llegaron = avanzan + no avanzan + sin decidir). */
 function DatosEtapa({ t }: { t: TareasEtapa }) {
   const r = t.resumen;
@@ -136,6 +112,29 @@ function DatosEtapa({ t }: { t: TareasEtapa }) {
       <Cifra valor={noAvanzan} texto="No avanzan" detalle={r.confirmados_no_pasa < noAvanzan ? `${r.confirmados_no_pasa} confirmados` : undefined} />
       <Cifra valor={r.pendientes_de_decidir} texto="Sin decidir" tono={r.pendientes_de_decidir ? 'text-yellow-600' : undefined} />
     </div>
+  );
+}
+
+/** Pendiente de una etapa de entrevistas: dónde va cada estudiante en el flujo del calendario. Una línea corta. */
+function PendienteEntrevistas({ etapaId }: { etapaId: string }) {
+  const { data } = useQuery({ queryKey: ['entrevistas', etapaId], queryFn: () => api.get<CalendarioEntrevistas>(`/entrevistas/${etapaId}`) });
+  if (!data) return null;
+  const vivos = data.estudiantes.filter((e) => e.en_esta_etapa && !e.confirmado);
+  const sinFecha = vivos.filter((e) => !e.entrevista || e.entrevista.estado === 'CANCELADA' || (e.entrevista.estado === 'POR_SOLICITAR' && !e.entrevista.fecha_hora)).length;
+  const amarillos = vivos.filter((e) => e.entrevista?.estado === 'POR_SOLICITAR' && e.entrevista.fecha_hora);
+  const naranjos = vivos.filter((e) => e.entrevista?.estado === 'ACEPTADA_COLEGIO');
+  const partes = [
+    sinFecha && `${sinFecha} sin fecha`,
+    amarillos.filter((e) => !e.entrevista!.enviado_colegio_en).length && `${amarillos.filter((e) => !e.entrevista!.enviado_colegio_en).length} por consultar al colegio`,
+    amarillos.filter((e) => e.entrevista!.enviado_colegio_en).length && `${amarillos.filter((e) => e.entrevista!.enviado_colegio_en).length} esperando respuesta del colegio`,
+    naranjos.filter((e) => !e.entrevista!.enviado_estudiante_en).length && `${naranjos.filter((e) => !e.entrevista!.enviado_estudiante_en).length} por consultar al estudiante`,
+    naranjos.filter((e) => e.entrevista!.enviado_estudiante_en).length && `${naranjos.filter((e) => e.entrevista!.enviado_estudiante_en).length} esperando respuesta del estudiante`,
+  ].filter(Boolean) as string[];
+  return (
+    <Link to={`/entrevistas/${etapaId}`} className="tarjeta flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-gray-50">
+      <span className="text-gray-700">{partes.length ? partes.join(' · ') : 'Todas las entrevistas están al día.'}</span>
+      <span className="whitespace-nowrap text-gray-500">Abrir calendario →</span>
+    </Link>
   );
 }
 
@@ -217,17 +216,12 @@ export function Dashboard() {
         )}
 
         <div className="min-w-0 space-y-8 xl:col-start-1 xl:row-start-1">
-          {data.rebotados > 0 && (
+          {data.rebotadosRecientes > 0 && (
             <Caja tono="rojo">
-              <strong>{data.rebotados} correo{data.rebotados > 1 ? 's no llegaron' : ' no llegó'}</strong> (rebotados o con error).{' '}
-              <Link to="/comunicacion" className="underline">Revisar en Comunicación</Link>
+              <strong>{data.rebotadosRecientes} correo{data.rebotadosRecientes > 1 ? 's no llegaron' : ' no llegó'}</strong> en las últimas 24 horas (rebotados o con error).{' '}
+              <Link to="/comunicacion?pestana=pendientes" className="underline">Revisar en Comunicación</Link>
             </Caja>
           )}
-
-          <Bloque tipo="general" titulo="Avance del proceso"
-            explicacion="Todo el proceso: cuántos estudiantes llegaron a cada etapa. Este cuadro es el mismo en todas las etapas.">
-            <AvanceProceso data={data} etapaId={t.etapa.id} />
-          </Bloque>
 
           <Bloque tipo="etapa" titulo={`Etapa ${t.etapa.orden}: ${t.etapa.nombre}`}
             explicacion="Solo los estudiantes de esta etapa: cuántos llegaron y qué pasó con ellos.">
@@ -235,12 +229,11 @@ export function Dashboard() {
             {t.etapa.tipo === 'INVITACION' && <DatosInvitacion data={data} />}
           </Bloque>
 
-          {/* Las tareas pendientes de la etapa están en "Qué hacer ahora": aquí solo los liceos atrasados
-              en los hitos de ESTA etapa y los correos sin respuesta. */}
-          <Bloque tipo="pendiente" titulo="Liceos y correos pendientes"
-            explicacion="Liceos atrasados en los hitos de esta etapa y correos que esperan respuesta. Las tareas de la etapa están en «Qué hacer ahora».">
+          {/* Las tareas pendientes de la etapa están en "Qué hacer ahora": aquí solo lo atrasado de ESTA etapa. */}
+          <Bloque tipo="pendiente" titulo="Pendiente de esta etapa"
+            explicacion="Liceos atrasados en los hitos de esta etapa y lo que falta avanzar. Las tareas están en «Qué hacer ahora»; los correos esperando respuesta, en Comunicación.">
+            {t.etapa.tipo === 'ENTREVISTA' && <PendienteEntrevistas etapaId={t.etapa.id} />}
             <SeguimientoInicio etapaId={t.etapa.id} />
-            <CorreosPendientes data={data} />
           </Bloque>
         </div>
       </div>

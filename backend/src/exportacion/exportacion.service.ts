@@ -29,8 +29,8 @@ const ENTREGA: Record<string, string | undefined> = {
   ENVIADO: 'Enviado', ENTREGADO: 'Entregado', REBOTADO: 'Rebotó', FALLIDO: 'Falló',
 };
 const ESTADO_ENTREVISTA: Record<string, string | undefined> = {
-  POR_SOLICITAR: 'Por solicitar', SOLICITADA: 'Solicitada', CONFIRMADA: 'Confirmada',
-  REALIZADA: 'Realizada', CANCELADA: 'Cancelada', CONFLICTO: 'Con conflicto',
+  POR_SOLICITAR: 'Disponibilidad colegio', ACEPTADA_COLEGIO: 'Disponibilidad estudiante', CONFIRMADA: 'Confirmada',
+  REALIZADA: 'Realizada', CANCELADA: 'Cancelada',
 };
 
 /** Misma regla que usa la pauta en Word: el RSH del Excel del ranking; si no hay, lo digitado antes en la ficha. */
@@ -195,7 +195,11 @@ export class ExportacionService {
       const de = (f: Fila) => f.entrevistas[e.id];
       col.push(
         colFecha(`Fecha y hora de la entrevista${sufijo}`, (f) => de(f)?.fecha_hora, true),
-        { titulo: `Estado de la entrevista${sufijo}`, valor: (f) => ESTADO_ENTREVISTA[de(f)?.estado] ?? null, ancho: 14 },
+        { titulo: `Estado de la entrevista${sufijo}`, valor: (f) => {
+          const x = de(f);
+          if (!x) return null;
+          return x.estado === 'POR_SOLICITAR' && !x.fecha_hora ? 'Sin fecha' : ESTADO_ENTREVISTA[x.estado] ?? null;
+        }, ancho: 18 },
         { titulo: `Entrevista realizada${sufijo}`, valor: (f) => (de(f)?.realizada ? 'Sí' : null), ancho: 11 },
         { titulo: `Comentarios de la entrevista${sufijo}`, valor: (f) => de(f)?.comentario, ancho: 30 },
       );

@@ -235,7 +235,7 @@ export class AvanceService {
     await this.postulacionDelProceso(postulacionId);
     await this.ds.query(
       `INSERT INTO entrevistas (postulacion_id, etapa_id, realizada, fecha_hora, comentario, marcado_por, estado)
-       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $3 THEN 'REALIZADA' WHEN $4::timestamptz IS NULL THEN 'POR_SOLICITAR' ELSE 'CONFIRMADA' END)
+       VALUES ($1, $2, $3, $4, $5, $6, CASE WHEN $3 THEN 'REALIZADA' ELSE 'POR_SOLICITAR' END)
        ON CONFLICT (postulacion_id, etapa_id) DO UPDATE
          SET realizada = $3, fecha_hora = $4, comentario = $5, marcado_por = $6, actualizado_en = NOW(),
              estado = CASE WHEN $3 THEN 'REALIZADA'

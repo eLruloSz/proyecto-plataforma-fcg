@@ -106,7 +106,7 @@ export class DashboardService {
         WHERE e.proceso_id = $1
         GROUP BY e.id
        HAVING COUNT(*) FILTER (WHERE d.respuesta = 'PENDIENTE') > 0
-        ORDER BY e.enviado_en DESC LIMIT 5`,
+        ORDER BY e.enviado_en DESC LIMIT 50`,
       [p.id],
     );
 
@@ -116,9 +116,16 @@ export class DashboardService {
       [p.id],
     );
 
+    // Los que fallaron en las últimas 24 horas: el Inicio los avisa un rato; después quedan solo en Comunicación.
+    const [{ rebotadosRecientes }] = await this.ds.query(
+      `SELECT COUNT(*)::int AS "rebotadosRecientes" FROM envio_destinatarios d JOIN envios e ON e.id = d.envio_id
+        WHERE e.proceso_id = $1 AND d.entrega IN ('REBOTADO','FALLIDO') AND e.enviado_en > NOW() - INTERVAL '24 hours'`,
+      [p.id],
+    );
+
     return {
       proceso: { id: p.id, nombre: p.nombre, anio: p.anio },
-      embudo, porEtapa, liceos, porLiceo, rebotados,
+      embudo, porEtapa, liceos, porLiceo, rebotados, rebotadosRecientes,
       pendientes: {
         con_requisitos_pendientes,
         requisitos: requisitosPendientes.filter((r: any) => r.faltan > 0),

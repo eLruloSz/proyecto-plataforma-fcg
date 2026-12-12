@@ -560,7 +560,7 @@ export function Avance() {
                   {esEntrevista && (
                     <td className="whitespace-nowrap text-xs">
                       <Link to={`/entrevistas/${e.id}`} className="hover:underline">
-                        {f.entrevista_estado
+                        {f.entrevista_estado && (f.entrevista_fecha || f.entrevista_estado !== 'POR_SOLICITAR')
                           ? <span className={`rounded border px-1.5 py-0.5 ${ESTADOS[f.entrevista_estado].chip}`}>{ESTADOS[f.entrevista_estado].texto}</span>
                           : <span className="text-gray-400">por agendar</span>}
                         {f.entrevista_fecha && <span className="ml-1.5 text-gray-500">{fecha(f.entrevista_fecha)}</span>}

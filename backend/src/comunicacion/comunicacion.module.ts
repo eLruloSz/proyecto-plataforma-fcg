@@ -19,7 +19,7 @@ import { ArchivosService, TAMANO_MAXIMO } from '../common/archivos.service';
 import { LogoFirmaService } from '../common/logo-firma.service';
 import { Publico, Usuario, UsuarioSesion } from '../auth/public.decorator';
 
-const PROPOSITOS = ['PRESENTACION', 'SOLICITUD_NOTAS', 'SOLICITUD_CONTACTOS', 'INVITACION_ESTUDIANTES', 'AVISO_RESULTADO', 'AGRADECIMIENTO', 'INFORME_LICEO', 'INFORME_DIRECTIVOS', 'OTRO'];
+const PROPOSITOS = ['PRESENTACION', 'SOLICITUD_NOTAS', 'SOLICITUD_CONTACTOS', 'INVITACION_ESTUDIANTES', 'AVISO_RESULTADO', 'AGRADECIMIENTO', 'INFORME_LICEO', 'INFORME_DIRECTIVOS', 'SOLICITUD_ENTREVISTA', 'CONFIRMACION_ENTREVISTA', 'OTRO'];
 
 class PlantillaDto {
   @IsString() @MinLength(1) @MaxLength(200) nombre: string;
@@ -42,6 +42,11 @@ class FiltroEtapaDto {
   @IsIn(['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA', 'NO_PASA']) tipo: 'EN_ETAPA' | 'FALTAN_REQUISITOS' | 'PASA' | 'NO_PASA';
   @IsOptional() @IsBoolean() soloSinAviso?: boolean;
 }
+class EntrevistaEnvioDto {
+  @IsUUID() etapaId: string;
+  /** COLEGIO: a la contraparte, con los horarios de sus estudiantes. ESTUDIANTE: a cada estudiante que el colegio ya aceptó. */
+  @IsIn(['COLEGIO', 'ESTUDIANTE']) paso: 'COLEGIO' | 'ESTUDIANTE';
+}
 class EnvioDto {
   @IsIn(['CONTRAPARTES', 'DIRECTORES', 'LICEO', 'POSTULANTES', 'DIRECTIVOS']) grupo: 'CONTRAPARTES' | 'DIRECTORES' | 'LICEO' | 'POSTULANTES' | 'DIRECTIVOS';
   @IsOptional() @IsIn(PROPOSITOS) proposito?: string;
@@ -57,6 +62,8 @@ class EnvioDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsEmail({}, { each: true }) cco?: string[];
   @IsOptional() @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) excluir?: string[];
   @IsOptional() @ValidateNested() @Type(() => FiltroEtapaDto) filtroEtapa?: FiltroEtapaDto;
+  /** Correo del calendario de entrevistas (un colegio a la vez: va junto con `liceoIds`). */
+  @IsOptional() @ValidateNested() @Type(() => EntrevistaEnvioDto) entrevista?: EntrevistaEnvioDto;
 }
 class AsociarAdjuntoDto {
   @IsUUID() archivoId: string;

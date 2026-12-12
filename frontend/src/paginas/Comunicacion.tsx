@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, EnvioDetalle, EnvioResumen, FiltroEtapa, GRUPOS, Plantilla, PROPOSITOS, TipoFiltroEtapa } from '../api';
-import { Cargando, ErrorCarga, Etiqueta, fecha, Modal, useAviso, Vacio } from '../ui';
+import { api, Dashboard, EnvioDetalle, EnvioResumen, FiltroEtapa, GRUPOS, Plantilla, PROPOSITOS, TipoFiltroEtapa } from '../api';
+import { Caja, Cargando, ErrorCarga, Etiqueta, fecha, Modal, useAviso, Vacio } from '../ui';
 import { Redactor } from './Redactor';
 import { useProceso } from '../Layout';
 
@@ -18,6 +18,35 @@ function Progreso({ hecho, total }: { hecho: number; total: number }) {
     <div className="flex items-center gap-2">
       <div className="h-1.5 w-20 rounded bg-gray-200"><div className="h-1.5 rounded bg-green-600" style={{ width: `${total ? (hecho / total) * 100 : 0}%` }} /></div>
       <span className="text-xs tabular-nums text-gray-600">{hecho}/{total}</span>
+    </div>
+  );
+}
+
+/** Correos de todo el proceso que esperan respuesta o que no llegaron. */
+function Pendientes() {
+  const { data, isLoading, error } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dashboard>('/dashboard') });
+  if (isLoading) return <Cargando />;
+  if (error || !data) return <ErrorCarga error={error} />;
+  return (
+    <div className="space-y-4">
+      {data.rebotados > 0 && (
+        <Caja tono="rojo"><strong>{data.rebotados} correo{data.rebotados > 1 ? 's no llegaron' : ' no llegó'}</strong> (rebotados o con error). Ábrelos desde «Correos enviados» para ver a quién.</Caja>
+      )}
+      <div className="tarjeta divide-y divide-gray-100">
+        {data.correosPendientes.length === 0 && <Vacio>No hay correos esperando respuesta.</Vacio>}
+        {data.correosPendientes.map((c) => (
+          <Link key={c.id} to={`/comunicacion/envios/${c.id}`} className="flex items-center justify-between gap-4 px-4 py-3 hover:bg-gray-50">
+            <div className="min-w-0">
+              <div className="truncate text-sm text-gray-800">{c.asunto}</div>
+              <div className="text-xs text-gray-400">{GRUPOS[c.grupo]} · {fecha(c.enviado_en)}</div>
+            </div>
+            <div className="whitespace-nowrap text-sm">
+              <span className="font-semibold text-yellow-700">{c.sin_respuesta}</span>
+              <span className="text-gray-400"> de {c.total} sin responder</span>
+            </div>
+          </Link>
+        ))}
+      </div>
     </div>
   );
 }
@@ -197,6 +226,8 @@ function Plantillas({ onUsar }: { onUsar: (id: string) => void }) {
  * /comunicacion?proposito=X     → redactar con la primera plantilla de ese tipo (con &liceo=ID, a ese liceo)
  * /comunicacion?nuevo=1&etapa=ID&tipo=PASA|NO_PASA|EN_ETAPA|FALTAN_REQUISITOS[&soloSinAviso=1]
  *                               → correo a estudiantes según su situación en una etapa
+ * /comunicacion?proposito=SOLICITUD_ENTREVISTA|CONFIRMACION_ENTREVISTA&liceo=ID&entrevista=ETAPA_ID&paso=COLEGIO|ESTUDIANTE
+ *                               → correo del calendario de entrevistas (de un colegio a la vez)
  * &volver=/ruta                 → al enviar (o cancelar) se vuelve a esa pantalla en vez del detalle del envío
  */
 const TIPOS_FILTRO: TipoFiltroEtapa[] = ['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA', 'NO_PASA'];
@@ -243,7 +274,8 @@ function grupoDePlantilla(p: Plantilla): string {
 export function Comunicacion() {
   const [params, setParams] = useSearchParams();
   const navegar = useNavigate();
-  const [pestana, setPestana] = useState<'envios' | 'plantillas'>('envios');
+  const { data: resumen } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<Dashboard>('/dashboard') });
+  const [pestana, setPestana] = useState<'envios' | 'plantillas' | 'pendientes'>(params.get('pestana') === 'pendientes' ? 'pendientes' : 'envios');
   const reenviar = params.get('reenviar');
   const base = params.get('base');
   const idOrigen = reenviar ?? base;
@@ -262,6 +294,9 @@ export function Comunicacion() {
     const filtroEtapa: FiltroEtapa | undefined = params.get('etapa') && tipo && TIPOS_FILTRO.includes(tipo)
       ? { etapaId: params.get('etapa')!, tipo, ...(params.get('soloSinAviso') ? { soloSinAviso: true } : {}) }
       : undefined;
+    const paso = params.get('paso');
+    const entrevista = params.get('entrevista') && (paso === 'COLEGIO' || paso === 'ESTUDIANTE')
+      ? { etapaId: params.get('entrevista')!, paso } as const : undefined;
     const sugerir = !!filtroEtapa || params.has('proposito');
     if (sugerir && !plantillas) return <Cargando />;
     if (filtroEtapa && !proceso) return <Cargando />;
@@ -278,7 +313,7 @@ export function Comunicacion() {
     const volver = volverParam && volverParam.startsWith('/') && !volverParam.startsWith('//') ? volverParam : undefined;
     // Desde una plantilla (o un archivo adjunto), se arma un "envío base" con su contenido.
     const desdePlantilla = plantilla || adjuntoExterno.length ? {
-      id: '', grupo: liceo ? 'LICEO' : filtroEtapa ? 'POSTULANTES' : plantilla ? grupoDePlantilla(plantilla) : propositoUrl === 'INFORME_DIRECTIVOS' ? 'DIRECTIVOS' : 'CONTRAPARTES',
+      id: '', grupo: entrevista ? (entrevista.paso === 'ESTUDIANTE' ? 'POSTULANTES' : 'LICEO') : liceo ? 'LICEO' : filtroEtapa ? 'POSTULANTES' : plantilla ? grupoDePlantilla(plantilla) : propositoUrl === 'INFORME_DIRECTIVOS' ? 'DIRECTIVOS' : 'CONTRAPARTES',
       proposito: plantilla?.proposito ?? propositoUrl ?? 'OTRO',
       asunto: plantilla?.asunto ?? '', cuerpo: plantilla?.cuerpo ?? '', plantilla_id: plantilla?.id ?? '',
       adjuntos: [...(plantilla?.adjuntos.map((a) => ({ id: a.id, nombre_original: a.nombre, tamano_bytes: a.tamano })) ?? []), ...adjuntoExterno],
@@ -286,13 +321,14 @@ export function Comunicacion() {
     if (params.get('plantilla') && !plantillas) return <Cargando />;
     return (
       <div>
-        <h1 className="titulo mb-4">{reenviar ? 'Recordatorio a los que faltan' : filtroEtapa ? 'Correo a estudiantes de una etapa' : 'Nuevo correo'}</h1>
+        <h1 className="titulo mb-4">{entrevista ? (entrevista.paso === 'COLEGIO' ? 'Correo al colegio: fechas de entrevista' : 'Correo a los estudiantes: su entrevista') : reenviar ? 'Recordatorio a los que faltan' : filtroEtapa ? 'Correo a estudiantes de una etapa' : 'Nuevo correo'}</h1>
         {volver && <p className="-mt-2 mb-4 text-sm text-gray-500">Al enviar vuelves automáticamente al avance de la etapa para seguir con el siguiente paso.</p>}
         <Redactor
           key={params.toString()}
           inicial={{
-            grupo: liceo ? 'LICEO' : undefined,
+            grupo: entrevista ? (entrevista.paso === 'ESTUDIANTE' ? 'POSTULANTES' : 'LICEO') : liceo ? 'LICEO' : undefined,
             filtroEtapa,
+            entrevista,
             liceoIds: liceo ? [liceo] : undefined,
             reenviar: reenviar ? origen : undefined,
             base: base ? origen : desdePlantilla,
@@ -311,14 +347,17 @@ export function Comunicacion() {
         <button className="btn-primario" onClick={() => setParams({ nuevo: '1' })}>Nuevo correo</button>
       </div>
       <div className="mb-4 flex gap-1 border-b border-gray-200" role="tablist">
-        {(['envios', 'plantillas'] as const).map((p) => (
+        {(['envios', 'plantillas', 'pendientes'] as const).map((p) => (
           <button key={p} role="tab" aria-selected={pestana === p} onClick={() => setPestana(p)}
             className={`-mb-px border-b-2 px-3 py-2 text-sm ${pestana === p ? 'border-gray-900 font-semibold text-gray-900' : 'border-transparent text-gray-500 hover:text-gray-800'}`}>
-            {p === 'envios' ? 'Correos enviados' : 'Plantillas'}
+            {p === 'envios' ? 'Correos enviados' : p === 'plantillas' ? 'Plantillas' : (
+              <>Esperando respuesta{resumen ? <span className="ml-1 rounded-full bg-gray-100 px-1.5 text-xs tabular-nums">{resumen.correosPendientes.length}</span> : null}
+                {resumen && resumen.rebotados > 0 && <span className="ml-1 rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white" title="Correos que no llegaron">{resumen.rebotados}</span>}</>
+            )}
           </button>
         ))}
       </div>
-      {pestana === 'envios' ? <ListaEnvios /> : <Plantillas onUsar={(id) => setParams({ plantilla: id })} />}
+      {pestana === 'envios' ? <ListaEnvios /> : pestana === 'pendientes' ? <Pendientes /> : <Plantillas onUsar={(id) => setParams({ plantilla: id })} />}
     </div>
   );
 }

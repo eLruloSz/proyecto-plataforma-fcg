@@ -221,6 +221,8 @@ export interface SolicitudEnvio {
   cc?: string[];
   /** Copia oculta: los destinatarios no ven estas direcciones. */
   cco?: string[];
+  /** Correo del calendario de entrevistas (de un colegio a la vez, con `liceoIds`). */
+  entrevista?: { etapaId: string; paso: 'COLEGIO' | 'ESTUDIANTE' };
 }
 export type ModoCopia = 'CADA' | 'RESUMEN';
 export interface Dashboard {
@@ -236,6 +238,8 @@ export interface Dashboard {
   porLiceo: { id: string; codigo: string; nombre: string; participacion: Participacion; alumnos_nomina: number; invitados: number; confirmaron: number; sin_respuesta: number }[];
   correosPendientes: { id: string; asunto: string; grupo: Grupo; enviado_en: string; total: number; sin_respuesta: number }[];
   rebotados: number;
+  /** Los que fallaron en las últimas 24 horas (el Inicio solo avisa estos). */
+  rebotadosRecientes: number;
 }
 export interface GrillaHitos {
   /** calculado: no se marca a mano; se completa con los datos (ej. respuestas de los invitados). */
@@ -316,11 +320,20 @@ export interface TareasEtapa {
 }
 
 // --- Calendario de entrevistas ----------------------------------------------
-export type EstadoEntrevista = 'POR_SOLICITAR' | 'SOLICITADA' | 'CONFIRMADA' | 'REALIZADA' | 'CANCELADA' | 'CONFLICTO';
-export interface EntrevistaAgenda { fecha_hora: string | null; estado: EstadoEntrevista; comentario: string | null; actualizado_en: string }
+export type EstadoEntrevista = 'POR_SOLICITAR' | 'ACEPTADA_COLEGIO' | 'CONFIRMADA' | 'REALIZADA' | 'CANCELADA';
+export interface EntrevistaAgenda {
+  fecha_hora: string | null; estado: EstadoEntrevista; comentario: string | null; actualizado_en: string;
+  /** Por qué quedó cancelada (gris). */
+  motivo?: string | null;
+  /** Fecha que tenía antes de moverla o reagendarla. */
+  fecha_anterior?: string | null;
+  /** Cuándo se envió el correo al colegio (paso «Agendada») y al estudiante (paso «Colegio aceptó»); null = falta enviarlo. */
+  enviado_colegio_en?: string | null;
+  enviado_estudiante_en?: string | null;
+}
 export interface EstudianteAgenda {
   id: string; codigo: string; nombres: string; apellido_paterno: string; apellido_materno: string | null;
-  email: string | null; telefono: string | null; liceo_codigo: string; liceo: string;
+  email: string | null; telefono: string | null; liceo_id: string; liceo_codigo: string; liceo: string;
   en_esta_etapa: boolean; resultado: 'PASA' | 'NO_PASA' | null; confirmado: boolean;
   entrevista: EntrevistaAgenda | null;
   /** Entrevistas de etapas anteriores (ej. la ronda 1 al mirar la ronda 2). */
@@ -396,6 +409,8 @@ export const PROPOSITOS: Record<string, string> = {
   AGRADECIMIENTO: 'Agradecimiento',
   INFORME_LICEO: 'Informe de estudiantes al liceo',
   INFORME_DIRECTIVOS: 'Informe a los directivos',
+  SOLICITUD_ENTREVISTA: 'Fechas de entrevista (al colegio)',
+  CONFIRMACION_ENTREVISTA: 'Tu entrevista (al estudiante)',
   OTRO: 'Otro',
 };
 export const GRUPOS: Record<Grupo, string> = {

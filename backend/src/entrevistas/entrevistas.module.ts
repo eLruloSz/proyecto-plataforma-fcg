@@ -7,7 +7,7 @@ import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import JSZip from 'jszip';
 import * as path from 'path';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsISO8601, IsOptional, IsString, Matches, MaxLength, MinLength, ValidateIf,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsISO8601, IsOptional, IsString, IsUUID, Matches, MaxLength, MinLength, ValidateIf,
 } from 'class-validator';
 import { DataSource } from 'typeorm';
 import { ProcesoActualService } from '../common/proceso-actual.service';
@@ -18,8 +18,17 @@ import { Usuario, UsuarioSesion } from '../auth/public.decorator';
 import { DatosPauta, empaquetarPautas, generarPauta } from './pauta-docx';
 import { textoRsh } from '../common/rsh';
 
-export const ESTADOS_ENTREVISTA = ['POR_SOLICITAR', 'SOLICITADA', 'CONFIRMADA', 'REALIZADA', 'CANCELADA', 'CONFLICTO'] as const;
+/**
+ * Flujo de la entrevista (cada color es una etapa; el color avanza cuando llega una respuesta):
+ *  POR_SOLICITAR (Agendada: tiene fecha; sin fecha se muestra "sin color")
+ *     · correo al colegio: enviado_colegio_en vacío = falta enviarlo (✉), con fecha = enviado, esperando respuesta (✉→)
+ *  → ACEPTADA_COLEGIO (el colegio aceptó)
+ *     · correo al estudiante: enviado_estudiante_en, igual que arriba
+ *  → CONFIRMADA (el estudiante aceptó) → REALIZADA. CANCELADA (gris) = se cayó, con motivo.
+ */
+export const ESTADOS_ENTREVISTA = ['POR_SOLICITAR', 'ACEPTADA_COLEGIO', 'CONFIRMADA', 'REALIZADA', 'CANCELADA'] as const;
 type EstadoEntrevista = (typeof ESTADOS_ENTREVISTA)[number];
+export const MOTIVOS_CANCELACION = ['Colegio no puede', 'Estudiante no puede', 'Conflicto de horario', 'Cancelada por la fundación', 'No se presentó', 'Otro'] as const;
 
 /** La fundación agenda en hora de Chile: los bloqueos (día y hora "de reloj") se comparan en esa zona. */
 const ZONA = 'America/Santiago';
@@ -30,6 +39,13 @@ class EntrevistaDto {
   @IsOptional() @ValidateIf((o) => o.fechaHora !== null) @IsISO8601() fechaHora?: string | null;
   @IsOptional() @IsIn(ESTADOS_ENTREVISTA) estado?: EstadoEntrevista;
   @IsOptional() @ValidateIf((o) => o.comentario !== null) @IsString() @MaxLength(2000) comentario?: string | null;
+  /** Obligatorio al pasar a CANCELADA. */
+  @IsOptional() @IsIn(MOTIVOS_CANCELACION) motivo?: string;
+  /** Marcar a mano que el correo del paso actual ya se envió (true) o no (false), por ejemplo si se mandó fuera del sistema. */
+  @IsOptional() @IsBoolean() correoEnviado?: boolean;
+}
+class IdsDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(300) @IsUUID('all', { each: true }) ids: string[];
 }
 class BloqueoDto {
   @IsISO8601({ strict: true }) fecha: string;
@@ -67,10 +83,12 @@ export class EntrevistasService {
     const etapa = await this.etapa(etapaId);
     const estudiantes = await this.ds.query(
       `SELECT p.id, p.codigo, pe.nombres, pe.apellido_paterno, pe.apellido_materno, pe.email, pe.telefono,
-              l.codigo AS liceo_codigo, l.nombre AS liceo,
+              l.id AS liceo_id, l.codigo AS liceo_codigo, l.nombre AS liceo,
               (p.etapa_id = $1) AS en_esta_etapa, r.resultado, COALESCE(r.confirmado, FALSE) AS confirmado,
               CASE WHEN en.postulacion_id IS NULL THEN NULL ELSE jsonb_build_object(
-                'fecha_hora', en.fecha_hora, 'estado', en.estado, 'comentario', en.comentario, 'actualizado_en', en.actualizado_en) END AS entrevista,
+                'fecha_hora', en.fecha_hora, 'estado', en.estado, 'comentario', en.comentario, 'actualizado_en', en.actualizado_en,
+                'motivo', en.motivo_cancelacion, 'fecha_anterior', en.fecha_anterior,
+                'enviado_colegio_en', en.enviado_colegio_en, 'enviado_estudiante_en', en.enviado_estudiante_en) END AS entrevista,
               -- Entrevistas de etapas anteriores (ej. la ronda 1 cuando se mira la ronda 2), para tener a mano sus comentarios.
               COALESCE((SELECT jsonb_agg(jsonb_build_object('etapa', ex.nombre, 'fecha_hora', x.fecha_hora, 'estado', x.estado, 'comentario', x.comentario)
                                          ORDER BY ex.orden)
@@ -112,23 +130,88 @@ export class EntrevistasService {
       if (b) throw new ConflictException(`Ese ${b.hora ? 'horario' : 'día'} está bloqueado (${b.motivo}).`);
     }
 
-    const fecha = dto.fechaHora !== undefined;
-    const estado = dto.estado !== undefined;
-    const comentario = dto.comentario !== undefined;
+    // Lo que hay hoy y lo que quedaría. Las reglas del flujo viven aquí (no en la pantalla), así valen para todos los caminos.
+    const [act] = await this.ds.query(
+      `SELECT fecha_hora, estado, comentario, motivo_cancelacion, fecha_anterior, enviado_colegio_en, enviado_estudiante_en
+         FROM entrevistas WHERE postulacion_id = $1 AND etapa_id = $2`, [postulacionId, etapaId]);
+    const fechaAct: Date | null = act?.fecha_hora ? new Date(act.fecha_hora) : null;
+    const fechaNueva: Date | null = dto.fechaHora === undefined ? fechaAct : dto.fechaHora ? new Date(dto.fechaHora) : null;
+    const cambiaFecha = dto.fechaHora !== undefined && (fechaNueva?.getTime() ?? null) !== (fechaAct?.getTime() ?? null);
+    const estadoAct: EstadoEntrevista = act?.estado ?? 'POR_SOLICITAR';
+    let estado: EstadoEntrevista = dto.estado ?? estadoAct;
+    let motivo: string | null = act?.motivo_cancelacion ?? null;
+    let fechaAnterior: Date | null = act?.fecha_anterior ?? null;
+    let enviadoColegio: Date | null = act?.enviado_colegio_en ?? null;
+    let enviadoEstudiante: Date | null = act?.enviado_estudiante_en ?? null;
+    // La fecha ya la conoce alguien más: el colegio (correo enviado), o el colegio ya aceptó / está confirmada.
+    const yaInformada = estadoAct === 'ACEPTADA_COLEGIO' || estadoAct === 'CONFIRMADA' || (estadoAct === 'POR_SOLICITAR' && !!enviadoColegio);
+
+    // Una entrevista realizada no se mueve (si fue un error, primero se devuelve a «Confirmada»).
+    if (estadoAct === 'REALIZADA' && cambiaFecha && (dto.estado === undefined || dto.estado === 'REALIZADA')) {
+      throw new ConflictException('Una entrevista realizada no se puede mover. Si fue un error, primero cámbiala a «Confirmada».');
+    }
+    // Mover o reagendar (sin indicar estado): vuelve al comienzo del flujo y hay que enviar la fecha nueva otra vez.
+    if (cambiaFecha && dto.estado === undefined) {
+      if (fechaAct) fechaAnterior = fechaAct;
+      if (yaInformada || estadoAct === 'CANCELADA') estado = 'POR_SOLICITAR';
+      enviadoColegio = null;
+      enviadoEstudiante = null;
+    }
+    // Cancelar pide el motivo.
+    if (estado === 'CANCELADA') {
+      if (estadoAct !== 'CANCELADA' && !dto.motivo) throw new BadRequestException('Indica el motivo de la cancelación.');
+      motivo = dto.motivo ?? motivo;
+    } else {
+      motivo = null;
+    }
+    // Cambios de paso hechos a mano.
+    if (estado !== estadoAct) {
+      if (estado === 'POR_SOLICITAR') { enviadoColegio = null; enviadoEstudiante = null; }
+      if (estado === 'ACEPTADA_COLEGIO') { enviadoColegio = enviadoColegio ?? new Date(); enviadoEstudiante = null; }
+    }
+    if (dto.correoEnviado !== undefined) {
+      const cuando = dto.correoEnviado ? new Date() : null;
+      if (estado === 'POR_SOLICITAR') enviadoColegio = cuando;
+      else if (estado === 'ACEPTADA_COLEGIO') enviadoEstudiante = cuando;
+    }
+    // Sin fecha solo puede estar sin color (POR_SOLICITAR) o cancelada.
+    if (!fechaNueva && (dto.estado !== undefined || cambiaFecha) && estado !== 'POR_SOLICITAR' && estado !== 'CANCELADA') {
+      throw new ConflictException('Sin fecha no puede estar en ese estado: agéndalo primero.');
+    }
+
     await this.ds.query(
-      `INSERT INTO entrevistas (postulacion_id, etapa_id, fecha_hora, estado, realizada, comentario, marcado_por)
-       VALUES ($1, $2, $3::timestamptz,
-               COALESCE($4::varchar, CASE WHEN $3::timestamptz IS NULL THEN 'POR_SOLICITAR' ELSE 'SOLICITADA' END),
-               COALESCE($4::varchar, '') = 'REALIZADA', $5::text, $6)
+      `INSERT INTO entrevistas (postulacion_id, etapa_id, fecha_hora, estado, realizada, comentario,
+                                motivo_cancelacion, fecha_anterior, enviado_colegio_en, enviado_estudiante_en, marcado_por)
+       VALUES ($1, $2, $3::timestamptz, $4::varchar, $5::boolean, $6::text, $7::varchar, $8::timestamptz, $9::timestamptz, $10::timestamptz, $11)
        ON CONFLICT (postulacion_id, etapa_id) DO UPDATE SET
-         fecha_hora = CASE WHEN $7::boolean THEN $3::timestamptz ELSE entrevistas.fecha_hora END,
-         estado     = CASE WHEN $8::boolean THEN $4::varchar ELSE entrevistas.estado END,
-         realizada  = CASE WHEN $8::boolean THEN $4::varchar = 'REALIZADA' ELSE entrevistas.realizada END,
-         comentario = CASE WHEN $9::boolean THEN $5::text ELSE entrevistas.comentario END,
-         marcado_por = $6, actualizado_en = NOW()`,
-      [postulacionId, etapaId, dto.fechaHora ?? null, dto.estado ?? null, dto.comentario?.trim() || null, usuarioId,
-        fecha, estado, comentario]);
+         fecha_hora = EXCLUDED.fecha_hora, estado = EXCLUDED.estado, realizada = EXCLUDED.realizada,
+         comentario = EXCLUDED.comentario, motivo_cancelacion = EXCLUDED.motivo_cancelacion,
+         fecha_anterior = EXCLUDED.fecha_anterior, enviado_colegio_en = EXCLUDED.enviado_colegio_en,
+         enviado_estudiante_en = EXCLUDED.enviado_estudiante_en,
+         marcado_por = EXCLUDED.marcado_por, actualizado_en = NOW()`,
+      [postulacionId, etapaId, fechaNueva, estado, estado === 'REALIZADA',
+        dto.comentario !== undefined ? dto.comentario?.trim() || null : act?.comentario ?? null,
+        motivo, fechaAnterior, enviadoColegio, enviadoEstudiante, usuarioId]);
     await this.auditoria.registrar(usuarioId, 'GUARDAR_ENTREVISTA', 'postulaciones', postulacionId, { etapaId, ...dto });
+    return this.calendario(etapaId);
+  }
+
+  /**
+   * «El colegio aceptó»: pasa a «Disponibilidad estudiante» (naranjo) a los estudiantes indicados que ya tienen fecha y a
+   * los que se les envió el correo al colegio. Los demás se dejan como están.
+   */
+  async colegioAcepto(etapaId: string, ids: string[], usuarioId: string) {
+    await this.etapa(etapaId);
+    const r = await this.ds.query(
+      `UPDATE entrevistas SET estado = 'ACEPTADA_COLEGIO', enviado_estudiante_en = NULL, realizada = FALSE,
+              marcado_por = $3, actualizado_en = NOW()
+        WHERE etapa_id = $1 AND postulacion_id = ANY($2::uuid[]) AND estado = 'POR_SOLICITAR'
+          AND fecha_hora IS NOT NULL AND enviado_colegio_en IS NOT NULL
+        RETURNING postulacion_id`,
+      [etapaId, ids, usuarioId]);
+    const cambiados = filas(r).length;
+    if (!cambiados) throw new ConflictException('Ninguno está listo: deben tener fecha y el correo al colegio ya enviado.');
+    await this.auditoria.registrar(usuarioId, 'COLEGIO_ACEPTO_ENTREVISTAS', 'etapas', etapaId, { ids, cambiados });
     return this.calendario(etapaId);
   }
 
@@ -438,6 +521,12 @@ export class EntrevistasController {
     @Param('postulacionId', ParseUUIDPipe) postulacionId: string, @Usuario() u: UsuarioSesion,
   ) {
     return this.svc.quitarPautaCompletada(etapaId, postulacionId, u.id);
+  }
+
+  /** «El colegio aceptó los horarios»: pasa a «Colegio aceptó» a los estudiantes indicados que estén listos. */
+  @Post('colegio-acepto')
+  colegioAcepto(@Param('etapaId', ParseUUIDPipe) etapaId: string, @Body() dto: IdsDto, @Usuario() u: UsuarioSesion) {
+    return this.svc.colegioAcepto(etapaId, dto.ids, u.id);
   }
 
   @Put('estudiantes/:postulacionId')
