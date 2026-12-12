@@ -29,7 +29,7 @@ const ENTREGA: Record<string, string | undefined> = {
   ENVIADO: 'Enviado', ENTREGADO: 'Entregado', REBOTADO: 'Rebotó', FALLIDO: 'Falló',
 };
 const ESTADO_ENTREVISTA: Record<string, string | undefined> = {
-  POR_SOLICITAR: 'Agendada', SOLICITADA: 'Enviada al colegio', ACEPTADA_COLEGIO: 'Colegio aceptó', CONFIRMADA: 'Confirmada',
+  POR_SOLICITAR: 'Disponibilidad colegio', ACEPTADA_COLEGIO: 'Disponibilidad estudiante', CONFIRMADA: 'Confirmada',
   REALIZADA: 'Realizada', CANCELADA: 'Cancelada',
 };
 

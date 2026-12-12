@@ -39,6 +39,13 @@ export interface SolicitudEnvio {
    * soloSinAviso: (PASA / NO_PASA) solo a quienes aún no se les avisó.
    */
   filtroEtapa?: FiltroEtapa;
+  /**
+   * Correo del calendario de entrevistas, siempre de un colegio (`liceoIds` con un solo liceo):
+   *  COLEGIO: a la contraparte, con los estudiantes Agendados que aún no se le han enviado ({{horarios}}).
+   *  ESTUDIANTE: a cada estudiante en «Colegio aceptó» al que aún no se le avisa.
+   * Los estudiantes que quedan fuera se informan en la vista previa, con el motivo.
+   */
+  entrevista?: { etapaId: string; paso: 'COLEGIO' | 'ESTUDIANTE' };
 }
 
 export interface FiltroEtapa {
@@ -48,6 +55,9 @@ export interface FiltroEtapa {
 }
 
 const ESTADOS_FUERA = ['NO_CONTINUA', 'DESISTIO'];
+const ZONA_ENTREVISTAS = 'America/Santiago';
+const diaLargo = (d: Date) => new Intl.DateTimeFormat('es-CL', { timeZone: ZONA_ENTREVISTAS, weekday: 'long', day: 'numeric', month: 'long' }).format(d).replace(',', '');
+const horaCorta = (d: Date) => new Intl.DateTimeFormat('es-CL', { timeZone: ZONA_ENTREVISTAS, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d);
 
 interface Destinatario {
   clave: string; // liceo_id o postulacion_id: identifica la fila en la lista
@@ -65,6 +75,10 @@ interface Destinatario {
   /** {{lista_estudiantes}}: solo los nombres, sin Id ni etapa. */
   listaEstudiantes?: string;
   pendientes?: string;
+  /** Entrevistas: {{horarios}} (a la contraparte) y {{fecha_entrevista}} / {{hora_entrevista}} (al estudiante). */
+  horarios?: string;
+  fechaEntrevista?: string;
+  horaEntrevista?: string;
 }
 
 interface Excluido {
@@ -91,7 +105,77 @@ export class EnviosService {
   // Destinatarios
   // -------------------------------------------------------------------------
 
+  /**
+   * A quién le llega. En los correos del calendario de entrevistas, además, quién queda fuera y por qué
+   * (sin fecha, ya enviado, el colegio aún no acepta…), para que se sepa si falta alguien.
+   */
   private async resolver(s: SolicitudEnvio, procesoId: string) {
+    if (!s.entrevista || s.envioOrigenId) return this.resolverBase(s, procesoId);
+    const o = await this.objetivoEntrevista(s, procesoId);
+    const grupo: Grupo = s.entrevista.paso === 'ESTUDIANTE' ? 'POSTULANTES' : 'LICEO';
+    if (!o.incluidos.length) return { grupo, destinatarios: [] as Destinatario[], excluidos: o.excluidos };
+    const r = await this.resolverBase(
+      s.entrevista.paso === 'ESTUDIANTE' ? { ...s, grupo, postulacionIds: o.incluidos.map((x) => x.id) } : { ...s, grupo }, procesoId);
+    return { ...r, excluidos: [...r.excluidos, ...o.excluidos] };
+  }
+
+  /** Estudiantes de un colegio que entran (y los que no) en un correo del calendario de entrevistas. */
+  private async objetivoEntrevista(s: SolicitudEnvio, procesoId: string) {
+    const { etapaId, paso } = s.entrevista!;
+    const [et] = await this.ds.query(
+      `SELECT id FROM etapas WHERE id = $1 AND proceso_id = $2 AND clave IN ('ENTREVISTA', 'ENTREVISTA_COMITE')`, [etapaId, procesoId]);
+    if (!et) throw new NotFoundException('Etapa de entrevistas no encontrada.');
+    if (s.liceoIds?.length !== 1) throw new BadRequestException('Los correos de entrevistas se envían de a un colegio.');
+    const filasE = await this.ds.query(
+      `SELECT p.id, p.liceo_id, l.nombre AS liceo, pe.nombres, pe.apellido_paterno, pe.apellido_materno,
+              en.estado, en.fecha_hora, en.enviado_colegio_en, en.enviado_estudiante_en
+         FROM postulaciones p
+         JOIN personas pe ON pe.id = p.persona_id
+         JOIN liceos l ON l.id = p.liceo_id
+         LEFT JOIN entrevistas en ON en.postulacion_id = p.id AND en.etapa_id = $1
+        WHERE p.proceso_id = $2 AND p.liceo_id = $3 AND p.estado NOT IN ('NO_CONTINUA', 'DESISTIO')
+          AND (p.etapa_id = $1 OR en.postulacion_id IS NOT NULL)
+        ORDER BY en.fecha_hora NULLS LAST, p.correlativo`,
+      [etapaId, procesoId, s.liceoIds[0]]);
+    const incluidos: { id: string; liceoId: string; nombre: string; fecha: Date }[] = [];
+    const excluidos: Excluido[] = [];
+    for (const r of filasE) {
+      const st: string = r.estado ?? 'POR_SOLICITAR';
+      const base = { clave: r.id as string, nombre: `${r.nombres} ${r.apellido_paterno}`, liceo: r.liceo as string };
+      const fuera = (motivo: string) => excluidos.push({ ...base, motivo });
+      if (st === 'CONFIRMADA' || st === 'REALIZADA') continue; // ya terminaron este paso
+      if (st === 'CANCELADA') { fuera('Cancelada'); continue; }
+      if (!r.fecha_hora) { fuera('Sin fecha: falta agendarlo'); continue; }
+      const nuevo = { id: r.id, liceoId: r.liceo_id, fecha: new Date(r.fecha_hora),
+        nombre: [r.nombres, r.apellido_paterno, r.apellido_materno].filter(Boolean).join(' ') };
+      if (paso === 'COLEGIO') {
+        if (st === 'POR_SOLICITAR' && !r.enviado_colegio_en) incluidos.push(nuevo);
+        else if (st === 'POR_SOLICITAR') fuera('Ya se envió al colegio');
+        else fuera('El colegio ya aceptó');
+      } else if (st === 'ACEPTADA_COLEGIO') {
+        if (!r.enviado_estudiante_en) incluidos.push(nuevo); else fuera('Ya se le avisó');
+      } else fuera('El colegio aún no acepta la fecha');
+    }
+    return { incluidos, excluidos };
+  }
+
+  /** Agrega {{horarios}} (al colegio) o {{fecha_entrevista}} y {{hora_entrevista}} (al estudiante). */
+  private async completarEntrevista(s: SolicitudEnvio, destinatarios: Destinatario[], procesoId: string) {
+    if (!s.entrevista || s.envioOrigenId) return;
+    const { incluidos } = await this.objetivoEntrevista(s, procesoId);
+    if (s.entrevista.paso === 'COLEGIO') {
+      const lista = incluidos.map((x) => `• ${x.nombre} — ${diaLargo(x.fecha)}, ${horaCorta(x.fecha)} hrs`).join('\n');
+      for (const d of destinatarios) d.horarios = lista;
+    } else {
+      const porId = new Map(incluidos.map((x) => [x.id, x.fecha] as const));
+      for (const d of destinatarios) {
+        const f = porId.get(d.postulacionId ?? '');
+        if (f) { d.fechaEntrevista = diaLargo(f); d.horaEntrevista = horaCorta(f); }
+      }
+    }
+  }
+
+  private async resolverBase(s: SolicitudEnvio, procesoId: string) {
     let grupo = s.grupo;
     let liceoIds = s.liceoIds;
     let postulacionIds = s.postulacionIds;
@@ -311,6 +395,7 @@ export class EnviosService {
       ...comunes, nombre: d.nombre, cargo: d.cargo ?? '', liceo: d.liceo, codigo: d.codigo ?? '', curso: d.curso ?? '',
       estudiantes: d.estudiantes ?? '', lista_estudiantes: d.listaEstudiantes ?? '', documentos_pendientes: d.pendientes ?? '',
       estimado: saludo(d.genero),
+      horarios: d.horarios ?? '', fecha_entrevista: d.fechaEntrevista ?? '', hora_entrevista: d.horaEntrevista ?? '',
     };
     // A contrapartes, directores y directivos con género indicado: «Estimado/a» → «Estimada» / «Estimado».
     // A los estudiantes (postulacionId) no se les cambia.
@@ -327,10 +412,14 @@ export class EnviosService {
     const { grupo, destinatarios, excluidos } = await this.resolver(s, proceso.id);
     await this.completarEstudiantes(s, grupo, destinatarios, proceso.id);
     await this.completarPendientes(s, grupo, destinatarios);
+    await this.completarEntrevista(s, destinatarios, proceso.id);
     const advertencias: string[] = [];
     const desconocidas = variablesDesconocidas(`${s.asunto} ${s.cuerpo}`);
     if (desconocidas.length) {
       advertencias.push(`Estas variables no existen y se enviarán tal cual: ${desconocidas.map((v) => `{{${v}}}`).join(', ')}.`);
+    }
+    if (!s.entrevista && /\{\{\s*(horarios|fecha_entrevista|hora_entrevista)\s*\}\}/i.test(s.cuerpo + s.asunto)) {
+      advertencias.push('{{horarios}}, {{fecha_entrevista}} y {{hora_entrevista}} solo tienen valor al enviar desde el calendario de entrevistas.');
     }
     if (grupo !== 'POSTULANTES' && /\{\{\s*(codigo|curso)\s*\}\}/i.test(s.cuerpo + s.asunto)) {
       advertencias.push('{{codigo}} y {{curso}} solo tienen valor en correos a estudiantes.');
@@ -356,6 +445,11 @@ export class EnviosService {
     if (!destinatarios.length) throw new BadRequestException('No hay destinatarios con email para este envío.');
     await this.completarEstudiantes(s, grupo, destinatarios, proceso.id);
     await this.completarPendientes(s, grupo, destinatarios);
+    await this.completarEntrevista(s, destinatarios, proceso.id);
+    // Entrevistas: a quiénes corresponde este correo (al colegio: los agendados; al estudiante: cada destinatario).
+    const alcance = s.entrevista && !s.envioOrigenId ? (await this.objetivoEntrevista(s, proceso.id)).incluidos : [];
+    const alcanzados = s.entrevista?.paso === 'ESTUDIANTE'
+      ? alcance.filter((x) => destinatarios.some((d) => d.postulacionId === x.id)) : alcance;
 
     const adjuntoIds = [...new Set(s.adjuntoIds ?? [])];
     for (const id of adjuntoIds) await this.archivos.obtener(id); // valida que existan
@@ -377,11 +471,24 @@ export class EnviosService {
 
     const envioId = await this.ds.transaction(async (em) => {
       const [envio] = await em.query(
-        `INSERT INTO envios (proceso_id, plantilla_id, envio_origen_id, proposito, grupo, asunto, cuerpo, total, enviado_por, cc, cc_modo, cco)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'CADA', $11) RETURNING id`,
+        `INSERT INTO envios (proceso_id, plantilla_id, envio_origen_id, proposito, grupo, asunto, cuerpo, total, enviado_por, cc, cc_modo, cco,
+                             entrevista_etapa_id, entrevista_paso)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'CADA', $11, $12, $13) RETURNING id`,
         [proceso.id, s.plantillaId ?? null, s.envioOrigenId ?? null, proposito, grupo, s.asunto, s.cuerpo,
-          destinatarios.length, usuarioId, cc, cco],
+          destinatarios.length, usuarioId, cc, cco,
+          alcanzados.length ? s.entrevista!.etapaId : null, alcanzados.length ? s.entrevista!.paso : null],
       );
+      // Entrevistas: quedan marcados como «enviado» al tiro; si a alguno el correo no le sale, se desmarca (procesarEnvio).
+      if (alcanzados.length) {
+        for (const x of alcanzados) {
+          await em.query(`INSERT INTO envio_entrevista_estudiantes (envio_id, postulacion_id, liceo_id) VALUES ($1, $2, $3)`,
+            [envio.id, x.id, x.liceoId]);
+        }
+        const [columna, estadoPaso] = s.entrevista!.paso === 'COLEGIO' ? ['enviado_colegio_en', 'POR_SOLICITAR'] : ['enviado_estudiante_en', 'ACEPTADA_COLEGIO'];
+        await em.query(
+          `UPDATE entrevistas SET ${columna} = NOW() WHERE etapa_id = $1 AND estado = $3 AND postulacion_id = ANY($2::uuid[])`,
+          [s.entrevista!.etapaId, alcanzados.map((x) => x.id), estadoPaso]);
+      }
       for (const id of adjuntoIds) {
         await em.query(`INSERT INTO envio_adjuntos (envio_id, archivo_id) VALUES ($1, $2)`, [envio.id, id]);
       }
@@ -430,7 +537,7 @@ export class EnviosService {
       const cco: string[] = envio?.cco ?? [];
       const ccEnCada = envio?.cc_modo !== 'RESUMEN' ? cc : [];
       const pendientes = await this.ds.query(
-        `SELECT id, liceo_id, nombre, email, asunto_final, cuerpo_final FROM envio_destinatarios
+        `SELECT id, liceo_id, postulacion_id, nombre, email, asunto_final, cuerpo_final FROM envio_destinatarios
           WHERE envio_id = $1 AND entrega = 'PENDIENTE'`, [envioId]);
 
       for (const d of pendientes) {
@@ -446,6 +553,7 @@ export class EnviosService {
           await this.ds.query(
             `UPDATE envio_destinatarios SET entrega = 'FALLIDO', error = $2 WHERE id = $1`,
             [d.id, (e as Error).message.slice(0, 1000)]);
+          await this.desmarcarEntrevistas(envioId, d.liceo_id, d.postulacion_id);
         }
         await new Promise((r) => setTimeout(r, 150)); // no saturar el servidor SMTP
       }
@@ -468,6 +576,27 @@ export class EnviosService {
       }
     } catch (e) {
       this.log.error(`Error procesando el envío ${envioId}: ${(e as Error).message}`);
+    }
+  }
+
+  /** Si el correo de entrevistas no le pudo salir a alguien, vuelve a «falta enviar» (✉) para que se pueda reintentar. */
+  private async desmarcarEntrevistas(envioId: string, liceoId: string | null, postulacionId: string | null) {
+    try {
+      const [e] = await this.ds.query(`SELECT entrevista_etapa_id AS etapa, entrevista_paso AS paso, enviado_en FROM envios WHERE id = $1`, [envioId]);
+      if (!e?.paso) return;
+      if (e.paso === 'COLEGIO' && liceoId) {
+        await this.ds.query(
+          `UPDATE entrevistas SET enviado_colegio_en = NULL
+            WHERE etapa_id = $1 AND enviado_colegio_en >= $4
+              AND postulacion_id IN (SELECT postulacion_id FROM envio_entrevista_estudiantes WHERE envio_id = $2 AND liceo_id = $3)`,
+          [e.etapa, envioId, liceoId, e.enviado_en]);
+      } else if (e.paso === 'ESTUDIANTE' && postulacionId) {
+        await this.ds.query(
+          `UPDATE entrevistas SET enviado_estudiante_en = NULL WHERE etapa_id = $1 AND postulacion_id = $2 AND enviado_estudiante_en >= $3`,
+          [e.etapa, postulacionId, e.enviado_en]);
+      }
+    } catch (err) {
+      this.log.warn(`No se pudo desmarcar la entrevista del envío ${envioId}: ${(err as Error).message}`);
     }
   }
 

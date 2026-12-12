@@ -10,23 +10,44 @@ import { Caja, Cargando, ErrorCarga, fecha, Icono, Modal, useAviso, Vacio } from
 
 /**
  * Los colores siguen el flujo real, de izquierda a derecha:
- * Agendada → Enviada al colegio → Colegio aceptó → Confirmada → Realizada. Gris = se cayó (con motivo).
+ * Disponibilidad colegio → Disponibilidad estudiante → Confirmada → Realizada. Gris = se cayó (con motivo).
+ * Solo los dos primeros (amarillo y naranjo) mandan un correo: ✉ = falta enviarlo, ✉→ = enviado, esperando respuesta.
+ * El color avanza cuando llega la respuesta, no cuando se envía.
  * Sin fecha no hay color (es la ausencia de fecha, no un estado).
  */
 export const ESTADOS: Record<EstadoEntrevista, { texto: string; chip: string; punto: string }> = {
-  POR_SOLICITAR: { texto: 'Agendada', chip: 'bg-yellow-200 text-yellow-950 border-yellow-300', punto: 'bg-yellow-300' },
-  SOLICITADA: { texto: 'Enviada al colegio', chip: 'bg-orange-300 text-orange-950 border-orange-400', punto: 'bg-orange-400' },
-  ACEPTADA_COLEGIO: { texto: 'Colegio aceptó', chip: 'bg-violet-500 text-white border-violet-600', punto: 'bg-violet-500' },
+  POR_SOLICITAR: { texto: 'Disponibilidad colegio', chip: 'bg-yellow-200 text-yellow-950 border-yellow-300', punto: 'bg-yellow-300' },
+  ACEPTADA_COLEGIO: { texto: 'Disponibilidad estudiante', chip: 'bg-orange-400 text-orange-950 border-orange-500', punto: 'bg-orange-400' },
   CONFIRMADA: { texto: 'Confirmada', chip: 'bg-green-600 text-white border-green-700', punto: 'bg-green-600' },
   REALIZADA: { texto: 'Realizada', chip: 'bg-sky-500 text-white border-sky-600', punto: 'bg-sky-500' },
   CANCELADA: { texto: 'Cancelada', chip: 'bg-gray-300 text-gray-600 border-gray-400', punto: 'bg-gray-400' },
 };
 const ORDEN_ESTADOS = Object.keys(ESTADOS) as EstadoEntrevista[];
 /** Cuadrito de color para las listas desplegables (que no pueden llevar colores propios). */
-const CUADRO: Record<EstadoEntrevista, string> = { POR_SOLICITAR: '🟨', SOLICITADA: '🟧', ACEPTADA_COLEGIO: '🟪', CONFIRMADA: '🟩', REALIZADA: '🟦', CANCELADA: '⬜' };
+const CUADRO: Record<EstadoEntrevista, string> = { POR_SOLICITAR: '🟨', ACEPTADA_COLEGIO: '🟧', CONFIRMADA: '🟩', REALIZADA: '🟦', CANCELADA: '⬜' };
 const MOTIVOS = ['Colegio no puede', 'Estudiante no puede', 'Conflicto de horario', 'Cancelada por la fundación', 'No se presentó', 'Otro'];
 /** Estados en que el colegio o el estudiante ya conocen la fecha (mover la entrevista pide confirmación). */
-const YA_INFORMADAS: EstadoEntrevista[] = ['SOLICITADA', 'ACEPTADA_COLEGIO', 'CONFIRMADA'];
+const YA_INFORMADAS: EstadoEntrevista[] = ['ACEPTADA_COLEGIO', 'CONFIRMADA'];
+/** Correo de la etapa en que está: 'PENDIENTE' (✉ falta enviar), 'ENVIADO' (✉→ esperando respuesta) o null (este color no manda correo). */
+const correoDe = (e: EstudianteAgenda): 'PENDIENTE' | 'ENVIADO' | null => {
+  const x = e.entrevista;
+  const st = estadoVisible(e);
+  if (!x || !st) return null;
+  if (st === 'POR_SOLICITAR') return x.enviado_colegio_en ? 'ENVIADO' : 'PENDIENTE';
+  if (st === 'ACEPTADA_COLEGIO') return x.enviado_estudiante_en ? 'ENVIADO' : 'PENDIENTE';
+  return null;
+};
+const TEXTO_CORREO: Record<'POR_SOLICITAR' | 'ACEPTADA_COLEGIO', { PENDIENTE: string; ENVIADO: string }> = {
+  POR_SOLICITAR: { PENDIENTE: 'Falta consultar al colegio su disponibilidad', ENVIADO: 'Consulta enviada al colegio: esperando su respuesta' },
+  ACEPTADA_COLEGIO: { PENDIENTE: 'Falta consultar al estudiante su disponibilidad', ENVIADO: 'Consulta enviada al estudiante: esperando su respuesta' },
+};
+/** Marca ✉ / ✉→ para chips y listas. */
+function MarcaCorreo({ e }: { e: EstudianteAgenda }) {
+  const c = correoDe(e);
+  const st = estadoVisible(e);
+  if (!c || (st !== 'POR_SOLICITAR' && st !== 'ACEPTADA_COLEGIO')) return null;
+  return <span className="ml-1 font-semibold" title={TEXTO_CORREO[st][c]}>{c === 'PENDIENTE' ? '✉' : '✉→'}</span>;
+}
 /** Nombre corto del colegio para espacios chicos: sin «Colegio»/«Liceo» al comienzo. */
 const corto = (n: string) => n.replace(/^(colegio|liceo|escuela|instituto)\s+/i, '');
 /** Color que se ve: sin fecha no hay color (null). */
@@ -99,6 +120,13 @@ export function Entrevistas() {
   // Filtro por color (estado) en "Por agendar".
   const [estadoSel, setEstadoSel] = useState<EstadoEntrevista | 'SIN_FECHA' | ''>('');
   // Mover una entrevista que ya se informó pide confirmación.
+  const [aceptan, setAceptan] = useState<EstudianteAgenda[] | null>(null);
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const colegioAcepto = useMutation({
+    mutationFn: (ids: string[]) => api.post<CalendarioEntrevistas>(`/entrevistas/${etapaId}/colegio-acepto`, { ids }),
+    onSuccess: (c) => { aplicar(c); avisar('Colegio confirmó: ahora se puede consultar a los estudiantes'); setAceptan(null); },
+    onError: (err: Error) => avisar(err.message, 'error'),
+  });
   const [porMover, setPorMover] = useState<{ e: EstudianteAgenda; dia: string; hora: string } | null>(null);
   // Arrastrar y soltar: un estudiante de "Por agendar" (o una entrevista ya agendada) a un bloque.
   const avisar = useAviso();
@@ -137,7 +165,7 @@ export function Entrevistas() {
         if (ya) return;
         const st = estadoVisible(e);
         if (st === 'REALIZADA') { avisar('Una entrevista realizada no se puede mover. Si fue un error, ábrela y cámbiala a «Confirmada».', 'error'); return; }
-        if (st && YA_INFORMADAS.includes(st)) { setPorMover({ e, dia, hora }); return; }
+        if ((st && YA_INFORMADAS.includes(st)) || (st === 'POR_SOLICITAR' && e.entrevista?.enviado_colegio_en)) { setPorMover({ e, dia, hora }); return; }
         soltar.mutate({ e, dia, hora });
       },
     };
@@ -176,14 +204,15 @@ export function Entrevistas() {
     && (estadoVisible(e) === null || e.entrevista?.estado === 'CANCELADA');
   // Colegios de la etapa, con cuántos estudiantes tienen y cuántos faltan por agendar.
   const colegios = [...data.estudiantes.filter((e) => e.en_esta_etapa).reduce((m, e) => {
-    const c = m.get(e.liceo_codigo) ?? { codigo: e.liceo_codigo, nombre: e.liceo, total: 0, pendientes: 0 };
+    const c = m.get(e.liceo_codigo) ?? { codigo: e.liceo_codigo, id: e.liceo_id, nombre: e.liceo, total: 0, pendientes: 0 };
     c.total += 1;
     if (esPorAgendar(e)) c.pendientes += 1;
     return m.set(e.liceo_codigo, c);
-  }, new Map<string, { codigo: string; nombre: string; total: number; pendientes: number }>()).values()]
+  }, new Map<string, { codigo: string; id: string; nombre: string; total: number; pendientes: number }>()).values()]
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   const colegio = colegioSel && colegioSel.etapa === etapaId && colegios.some((c) => c.codigo === colegioSel.codigo) ? colegioSel.codigo : '';
   const colegioNombre = colegios.find((c) => c.codigo === colegio)?.nombre ?? '';
+  const colegioId = colegios.find((c) => c.codigo === colegio)?.id ?? '';
   // Con un colegio elegido, el calendario, los totales y "Por agendar" muestran solo a sus estudiantes.
   const visibles = colegio ? data.estudiantes.filter((e) => e.liceo_codigo === colegio) : data.estudiantes;
   const idsVisibles = new Set(visibles.map((e) => e.id));
@@ -241,6 +270,18 @@ export function Entrevistas() {
   // Rondas de la etapa de entrevistas (por defecto 2). Con una sola ronda la lista tiene una etapa sin número de ronda.
   const rondas = etapaVista?.clave === 'ENTREVISTA' ? (proceso?.etapas ?? []).filter((x) => x.clave === 'ENTREVISTA') : [];
   const rondasEnCurso = rondas.some((x) => x.estado === 'ACTIVA');
+  // Correos del colegio elegido: quién entra en cada envío y quién queda fuera.
+  const delColegio = colegio ? data.estudiantes.filter((e) => e.liceo_codigo === colegio && e.en_esta_etapa) : [];
+  const porEnviarColegio = delColegio.filter((e) => estadoVisible(e) === 'POR_SOLICITAR' && !e.entrevista?.enviado_colegio_en);
+  const esperandoColegio = delColegio.filter((e) => estadoVisible(e) === 'POR_SOLICITAR' && !!e.entrevista?.enviado_colegio_en);
+  const porAvisarEstudiante = delColegio.filter((e) => e.entrevista?.estado === 'ACEPTADA_COLEGIO' && !e.entrevista.enviado_estudiante_en);
+  const sinFechaColegio = delColegio.filter((e) => estadoVisible(e) === null).length;
+  // El botón verde es el paso que toca: el más avanzado que tenga pendientes. Los demás, en blanco (o gris si no hay nada).
+  const paso = porAvisarEstudiante.length ? 'ESTUDIANTE' : esperandoColegio.length ? 'ACEPTO' : porEnviarColegio.length ? 'COLEGIO' : null;
+  const clasePaso = (p: 'COLEGIO' | 'ACEPTO' | 'ESTUDIANTE') =>
+    `btn-chico w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 ${paso === p ? 'btn-primario' : 'btn-secundario text-gray-500'}`;
+  const irAComunicacion = (paso: 'COLEGIO' | 'ESTUDIANTE') => navegar(
+    `/comunicacion?proposito=${paso === 'COLEGIO' ? 'SOLICITUD_ENTREVISTA' : 'CONFIRMACION_ENTREVISTA'}&liceo=${colegioId}&entrevista=${data.etapa.id}&paso=${paso}&volver=${encodeURIComponent(`/entrevistas/${data.etapa.id}`)}`);
   const cuenta = (s: EstadoEntrevista) => visibles.filter((e) => estadoVisible(e) === s).length;
   const etiquetaSemana = `${lunes.toLocaleDateString('es-CL', { day: 'numeric', month: 'short' })} – ${masDias(lunes, 4).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' })}`;
 
@@ -365,7 +406,7 @@ export function Entrevistas() {
                           {lista.map((e) => (
                             <div key={e.id} {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
                               <Chip estado={e.entrevista!.estado} alerta={choque && e.entrevista!.estado !== 'CANCELADA'} onClick={() => setEditando({ e })}>
-                                <div className="truncate font-medium">{nombre(e)}{e.entrevista!.aviso_pendiente && <span title="Falta enviar un correo por este estudiante"> ✉</span>}</div>
+                                <div className="truncate font-medium">{nombre(e)}<MarcaCorreo e={e} /></div>
                                 <div className="truncate opacity-80">{e.entrevista!.estado === 'CANCELADA' && e.entrevista!.motivo ? e.entrevista!.motivo : `${e.liceo_codigo}. ${e.liceo}`}</div>
                               </Chip>
                             </div>
@@ -409,6 +450,28 @@ export function Entrevistas() {
               {ORDEN_ESTADOS.map((st) => <option key={st} value={st}>{CUADRO[st]} {ESTADOS[st].texto} ({cuantos(st)})</option>)}
             </select>
             <p className="text-[11px] leading-snug text-gray-500">Arrastra a un bloque o haz clic.</p>
+            {!soloLectura && (
+              <div className="space-y-1 border-t border-gray-100 pt-1.5">
+                {!colegio && <p className="text-[11px] leading-snug text-gray-500">✉ Elige un colegio para enviarle correos.</p>}
+                {colegio && (
+                  <>
+                    <button className={clasePaso('COLEGIO')} disabled={!porEnviarColegio.length}
+                      title="Envía a la contraparte del colegio los horarios para que confirme su disponibilidad" onClick={() => irAComunicacion('COLEGIO')}>
+                      ✉ Consultar al colegio ({porEnviarColegio.length})
+                    </button>
+                    <button className={clasePaso('ACEPTO')} disabled={!esperandoColegio.length}
+                      title="Cuando el colegio responda, elige cuáles horarios aceptó" onClick={() => { setAceptan(esperandoColegio); setMarcados(new Set(esperandoColegio.map((x) => x.id))); }}>
+                      ✓ Colegio confirmó ({esperandoColegio.length})
+                    </button>
+                    <button className={clasePaso('ESTUDIANTE')} disabled={!porAvisarEstudiante.length}
+                      title="Envía a cada estudiante su fecha y hora para que confirme" onClick={() => irAComunicacion('ESTUDIANTE')}>
+                      ✉ Consultar al estudiante ({porAvisarEstudiante.length})
+                    </button>
+                    {sinFechaColegio > 0 && <p className="text-[11px] leading-snug text-gray-500">Quedan fuera: {sinFechaColegio} sin fecha.</p>}
+                  </>
+                )}
+              </div>
+            )}
           </div>
           <ul className="max-h-[520px] divide-y divide-gray-100 overflow-y-auto">
             {lista.length === 0 && <li><Vacio>{colegio || estadoSel ? 'Nadie con este filtro.' : 'No hay estudiantes en esta etapa.'}</Vacio></li>}
@@ -428,7 +491,7 @@ export function Entrevistas() {
                       <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${st ? ESTADOS[st].punto : 'border border-gray-400 bg-white'}`}
                         title={st ? ESTADOS[st].texto : 'Sin fecha'} />
                       <span className="min-w-0">
-                        <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}{e.entrevista?.aviso_pendiente && <span className="text-xs text-gray-500" title="Falta enviar un correo por este estudiante"> ✉ avisar</span>}</span>
+                        <span className="block truncate text-gray-900">{e.nombres} {e.apellido_paterno}<MarcaCorreo e={e} /></span>
                         <span className="block truncate text-xs text-gray-400" title={detalle(e)}>{e.codigo} · {detalle(e)}</span>
                       </span>
                     </button>
@@ -440,9 +503,33 @@ export function Entrevistas() {
         </aside>
       </div>
 
+      {aceptan && (
+        <Modal titulo="¿Qué horarios confirmó el colegio?" onCerrar={() => setAceptan(null)} ancho="max-w-md"
+          pie={<>
+            <button className="btn-secundario" onClick={() => setAceptan(null)}>Todavía no</button>
+            <button className="btn-primario" disabled={colegioAcepto.isPending || !marcados.size} onClick={() => colegioAcepto.mutate([...marcados])}>
+              Confirmar ({marcados.size})
+            </button>
+          </>}>
+          <div className="space-y-2 text-sm text-gray-700">
+            <p>Marcados pasan a <strong>Disponibilidad estudiante</strong>. Desmarca a quien el colegio <strong>no</strong> aceptó: se queda como está (muévelo a otro horario y vuelve a consultar).</p>
+            <ul className="space-y-1">
+              {aceptan.map((e) => (
+                <li key={e.id}>
+                  <label className="flex cursor-pointer items-center gap-2 rounded px-1 py-1 hover:bg-gray-50">
+                    <input type="checkbox" checked={marcados.has(e.id)}
+                      onChange={() => setMarcados((m) => { const n = new Set(m); if (n.has(e.id)) n.delete(e.id); else n.add(e.id); return n; })} />
+                    <span>{nombre(e)} · {fechaCorta(e.entrevista!.fecha_hora!)}</span>
+                  </label>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </Modal>
+      )}
       {porMover && (() => {
         const st = estadoVisible(porMover.e)!;
-        const quien = st === 'SOLICITADA' ? 'Ya se envió esta fecha al colegio.' : st === 'ACEPTADA_COLEGIO' ? 'El colegio ya aceptó esta fecha.' : 'Esta entrevista ya está confirmada.';
+        const quien = st === 'POR_SOLICITAR' ? 'Ya se envió esta fecha al colegio.' : st === 'ACEPTADA_COLEGIO' ? 'El colegio ya aceptó esta fecha.' : 'Esta entrevista ya está confirmada.';
         return (
           <Modal titulo="¿Mover esta entrevista?" onCerrar={() => setPorMover(null)} ancho="max-w-md"
             pie={<>
@@ -451,7 +538,7 @@ export function Entrevistas() {
             </>}>
             <div className="space-y-2 text-sm text-gray-700">
               <p><strong>{porMover.e.nombres} {porMover.e.apellido_paterno}</strong> · <span className={`rounded border px-1.5 py-0.5 text-xs ${ESTADOS[st].chip}`}>{ESTADOS[st].texto}</span></p>
-              <p>{quien} Si la mueves vuelve a <strong>Agendada</strong> y habrá que enviarla de nuevo al colegio.</p>
+              <p>{quien} Si la mueves vuelve a <strong>Disponibilidad colegio</strong> y habrá que consultarla de nuevo al colegio.</p>
             </div>
           </Modal>
         );
@@ -504,7 +591,10 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
   const estadoInicial: EstadoEntrevista = actual?.estado ?? 'POR_SOLICITAR';
   const [estado, setEstado] = useState<EstadoEntrevista>(estadoInicial);
   const [motivo, setMotivo] = useState(actual?.motivo ?? '');
-  const [avisado, setAvisado] = useState(false);
+  // Marca manual del correo del paso actual (por si se avisó por otro medio, o para deshacer).
+  const pasoCorreo = actual && (actual.estado === 'ACEPTADA_COLEGIO' || (actual.estado === 'POR_SOLICITAR' && !!actual.fecha_hora)) ? actual.estado : null;
+  const correoActual = pasoCorreo === 'ACEPTADA_COLEGIO' ? !!actual?.enviado_estudiante_en : !!actual?.enviado_colegio_en;
+  const [correoMarcado, setCorreoMarcado] = useState(correoActual);
   const [comentario, setComentario] = useState(actual?.comentario ?? '');
   const realizada = estadoInicial === 'REALIZADA' && estado === 'REALIZADA';
   const fechaCambia = !!dia && !!actual?.fecha_hora && aIso(dia, hora) !== new Date(actual.fecha_hora).toISOString();
@@ -517,7 +607,7 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
         fechaHora: dia ? aIso(dia, hora) : null, comentario: comentario || null,
         ...(estado !== estadoInicial ? { estado } : {}),
         ...(estado === 'CANCELADA' && motivo ? { motivo } : {}),
-        ...(avisado ? { avisoPendiente: false } : {}),
+        ...(correoMarcado !== correoActual ? { correoEnviado: correoMarcado } : {}),
       }),
     onSuccess: (c, quitar) => { aplicar(c); avisar(quitar ? 'Entrevista quitada del calendario' : 'Entrevista guardada'); onCerrar(); },
     onError: (err: Error) => avisar(err.message, 'error'),
@@ -554,9 +644,9 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
           </label>
         </div>
         {realizada && <p className="-mt-2 text-xs text-gray-500">Una entrevista realizada no se mueve. Si fue un error, cámbiala a «Confirmada».</p>}
-        {fechaCambia && estado === estadoInicial && YA_INFORMADAS.includes(estadoInicial) && (
+        {fechaCambia && estado === estadoInicial && (YA_INFORMADAS.includes(estadoInicial) || (estadoInicial === 'POR_SOLICITAR' && !!actual?.enviado_colegio_en)) && (
           <p className="-mt-2 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            Al cambiar la fecha vuelve a <strong>Agendada</strong>: habrá que enviarla de nuevo al colegio.
+            Al cambiar la fecha vuelve a <strong>Disponibilidad colegio</strong>: habrá que consultarla de nuevo al colegio.
           </p>
         )}
         <div>
@@ -584,10 +674,10 @@ function EditarEntrevista({ calendario, estudiante: e, diaInicial, horaInicial, 
             </select>
           </label>
         )}
-        {actual?.aviso_pendiente && (
+        {pasoCorreo && estado === estadoInicial && !fechaCambia && (
           <label className="flex items-start gap-2 rounded-md bg-gray-50 px-3 py-2 text-xs text-gray-700">
-            <input type="checkbox" className="mt-0.5" checked={avisado} onChange={(ev) => setAvisado(ev.target.checked)} />
-            <span>✉ Falta enviar un correo por este estudiante. Marca esto cuando ya se avisó.</span>
+            <input type="checkbox" className="mt-0.5" checked={correoMarcado} onChange={(ev) => setCorreoMarcado(ev.target.checked)} />
+            <span>{pasoCorreo === 'ACEPTADA_COLEGIO' ? 'Ya se le avisó al estudiante' : 'Ya se envió la fecha al colegio'} (✉→). Normalmente se marca solo al enviar el correo desde aquí; úsalo si se avisó por otro medio.</span>
           </label>
         )}
         {actual?.fecha_anterior && <p className="text-xs text-gray-500">Fecha anterior: {fechaCorta(actual.fecha_anterior)}</p>}

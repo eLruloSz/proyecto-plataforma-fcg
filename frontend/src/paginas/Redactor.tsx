@@ -12,6 +12,8 @@ interface Inicial {
   base?: EnvioDetalle;
   reenviar?: EnvioDetalle;
   filtroEtapa?: FiltroEtapa;
+  /** Correo del calendario de entrevistas: de un colegio (`liceoIds`) a su contraparte o a sus estudiantes. */
+  entrevista?: { etapaId: string; paso: 'COLEGIO' | 'ESTUDIANTE' };
 }
 
 const TEXTO_FILTRO: Record<TipoFiltroEtapa, string> = {
@@ -44,6 +46,7 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
   const plantillasEtapa = (plantillas ?? []).filter((p) => deEtapa.includes(p.proposito));
   const plantillasOtras = (plantillas ?? []).filter((p) => !deEtapa.includes(p.proposito));
   const filtro = inicial.filtroEtapa;
+  const entrevista = inicial.entrevista;
   const etapaFiltro = proceso?.etapas.find((e) => e.id === filtro?.etapaId);
   const origen = inicial.reenviar ?? inicial.base;
   const [grupo, setGrupo] = useState<Grupo>(filtro ? 'POSTULANTES' : origen?.grupo ?? inicial.grupo ?? 'CONTRAPARTES');
@@ -121,7 +124,8 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
     if (plantillaId) s.plantillaId = plantillaId;
     if (ccFinal.length) s.cc = ccFinal;
     if (ccoFinal.length) s.cco = ccoFinal;
-    if (inicial.reenviar) s.envioOrigenId = inicial.reenviar.id;
+    if (entrevista) { s.entrevista = entrevista; s.liceoIds = liceoIds; }
+    else if (inicial.reenviar) s.envioOrigenId = inicial.reenviar.id;
     else if (filtro) s.filtroEtapa = filtro;
     else if (grupo === 'LICEO') s.liceoIds = liceoIds;
     else if (grupo === 'DIRECTIVOS') s.correosExtra = extras;
@@ -139,7 +143,7 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
   const enviar = useMutation({
     mutationFn: () => api.post<EnvioDetalle>('/comunicacion/envios', { ...solicitud(), excluir: [...excluir] }),
     onSuccess: (e) => {
-      ['envios', 'dashboard', 'hitos', 'avance', 'tareas'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
+      ['envios', 'dashboard', 'hitos', 'avance', 'tareas', 'entrevistas'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       if (volver) {
         // Por ejemplo, desde el avance de la etapa: se vuelve para seguir con el siguiente aviso o terminar la etapa.
         avisar(`Enviando ${e.total} correo${e.total === 1 ? '' : 's'}. El detalle queda en Comunicación.`);
@@ -201,16 +205,25 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
         </Caja>
       )}
 
+      {entrevista && (
+        <Caja tono="azul">
+          {entrevista.paso === 'COLEGIO'
+            ? 'Para: la contraparte del colegio, con los horarios agendados de sus estudiantes que aún no se le consultan.'
+            : 'Para: los estudiantes de este colegio que ya están en «Disponibilidad estudiante» (el colegio confirmó su horario) y a los que aún no se les consulta.'}
+          {' '}En «Revisar destinatarios» ves quién entra y quién queda fuera, con el motivo. Al enviar quedan marcados como enviados (✉→); el color solo cambia cuando llegue la respuesta.
+        </Caja>
+      )}
+
       <div className="tarjeta space-y-4 p-5">
         {/* Destinatarios */}
         {!inicial.reenviar && (
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className="label" htmlFor="grupo">Para</label>
-              <select id="grupo" className="input" value={grupo} disabled={!!filtro} onChange={(e) => setGrupo(e.target.value as Grupo)}>
+              <select id="grupo" className="input" value={grupo} disabled={!!filtro || !!entrevista} onChange={(e) => setGrupo(e.target.value as Grupo)}>
                 {(Object.keys(GRUPOS) as Grupo[]).map((g) => <option key={g} value={g}>{GRUPOS[g]}</option>)}
               </select>
-              {grupo === 'POSTULANTES' && !filtro && (
+              {grupo === 'POSTULANTES' && !filtro && !entrevista && (
                 <select className="input mt-2" value={estudiantes} onChange={(e) => setEstudiantes(e.target.value as keyof typeof ESTUDIANTES)} aria-label="Qué estudiantes">
                   {Object.entries(ESTUDIANTES).map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                 </select>
@@ -246,7 +259,7 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
           </div>
         )}
 
-        {grupo === 'LICEO' && !inicial.reenviar && (
+        {grupo === 'LICEO' && !inicial.reenviar && !entrevista && (
           <div>
             <div className="mb-1 flex items-center justify-between">
               <span className="label mb-0">Liceos ({liceoIds.length} elegidos) — el correo va a su contraparte</span>
@@ -399,7 +412,7 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
               </div>
               {previa.excluidos.length > 0 && (
                 <div className="mt-3">
-                  <div className="label">No se enviará a ({previa.excluidos.length})</div>
+                  <div className="label">{entrevista ? 'Quedan fuera de este correo' : 'No se enviará a'} ({previa.excluidos.length})</div>
                   <ul className="space-y-1 text-sm">
                     {previa.excluidos.map((x) => (
                       <li key={x.clave} className="flex justify-between gap-2"><span className="truncate">{x.liceo}{x.nombre && !x.nombre.startsWith('(') ? ` — ${x.nombre}` : ''}</span><Etiqueta tono="rojo">{x.motivo}</Etiqueta></li>

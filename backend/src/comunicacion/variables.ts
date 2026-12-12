@@ -10,10 +10,16 @@ export const VARIABLES = {
   curso: 'Curso del estudiante (solo estudiantes)',
   documentos_pendientes: 'Lo que le falta entregar al estudiante en su etapa actual, uno por línea (solo estudiantes)',
   estudiantes: 'Lista de los estudiantes del liceo con su curso, si continúan o no y lo que les falta (solo correos a liceos)',
+  horarios: 'Estudiantes del colegio con su día y hora de entrevista, uno por línea (solo al enviar desde el calendario de entrevistas)',
+  fecha_entrevista: 'Día de la entrevista del estudiante, ej. «lunes 14 de diciembre» (solo al enviar desde el calendario de entrevistas)',
+  hora_entrevista: 'Hora de la entrevista del estudiante, ej. «10:00» (solo al enviar desde el calendario de entrevistas)',
   lista_estudiantes: 'Solo los nombres de los estudiantes invitados del liceo, uno por línea, sin Id ni etapa; ej. para la invitación con el formulario (solo correos a liceos)',
 } as const;
 
 const PATRON = /\{\{\s*([a-zA-Z_]+)\s*\}\}/g;
+
+/** «atento/a» (o «atenta/o»). */
+const ATENTO_A = /\b(a)tent[oa]\s*\/\s*[oa]\b/gi;
 
 /** «Estimado/a» (o «Estimada/o») escrito en el texto del correo. */
 const ESTIMADO_A = /\b(e)stimad[oa]\s*\/\s*[oa]\b/gi;
@@ -27,7 +33,9 @@ export const saludo = (genero: string | null | undefined) => (genero === 'F' ? '
  */
 export function ajustarSaludo(texto: string, genero: string | null | undefined): string {
   if (genero !== 'F' && genero !== 'M') return texto;
-  return texto.replace(ESTIMADO_A, (_m, e: string) => (e === 'E' ? 'E' : 'e') + (genero === 'F' ? 'stimada' : 'stimado'));
+  return texto
+    .replace(ESTIMADO_A, (_m, e: string) => (e === 'E' ? 'E' : 'e') + (genero === 'F' ? 'stimada' : 'stimado'))
+    .replace(ATENTO_A, (_m, a: string) => (a === 'A' ? 'A' : 'a') + (genero === 'F' ? 'tenta' : 'tento'));
 }
 
 /** Reemplaza {{variable}}. Las variables sin valor quedan vacías; las desconocidas, tal cual. */
