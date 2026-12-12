@@ -175,9 +175,9 @@ export function Layout() {
   }, [proceso, vistaId]);
 
   const { vista, consultando } = contexto;
-  // Ítems del menú de la etapa (fondo naranjo claro) y del menú general (fondo verde claro).
+  // Ítems del menú: cajas neutras; el naranjo (etapa) y el verde (general) quedan solo como una franja fina de identidad.
   const enlaceEtapa = ({ isActive }: { isActive: boolean }) =>
-    `block rounded px-2 py-1.5 text-sm leading-snug ${isActive ? 'bg-white font-semibold text-gray-900 shadow-sm' : 'text-gray-800 hover:bg-white/60'}`;
+    `block rounded px-2 py-1.5 text-sm leading-snug ${isActive ? 'bg-white font-semibold text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-700 hover:bg-white/70'}`;
   const enlaceGeneral = enlaceEtapa;
 
   return (
@@ -195,24 +195,24 @@ export function Layout() {
           <nav className="flex-1 p-2">
             {/* Menú propuesto por la fundación: primero lo de la etapa (naranjo), después el menú general (verde). */}
             {vista && (
-              <div className="overflow-hidden rounded-md">
-                <div className="bg-[#ED7D31] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-white">
+              <div className="overflow-hidden rounded-md border border-gray-200 border-t-2 border-t-[#ED7D31] bg-gray-100/70">
+                <div className="px-3 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
                   Etapa {vista.orden} · {consultando ? 'consulta' : 'en curso'}
                 </div>
-                <div className="space-y-0.5 bg-[#FCE4D6] p-1.5">
-                  <div className="px-2 pb-1 pt-0.5 text-xs leading-tight text-[#8A3B0C]">{vista.nombre}</div>
+                <div className="space-y-0.5 p-1.5">
+                  <div className="px-2 pb-1 pt-0.5 text-xs leading-tight text-gray-600">{vista.nombre}</div>
                   <NavLink to="/" end className={enlaceEtapa}>Tareas y estadísticas de esta etapa</NavLink>
                   {menuDeEtapa(vista).filter((m) => !(m.soloEquipo && soloLectura)).map((m, i) => (
                     <NavLink key={m.a} to={m.a} className={enlaceEtapa}>
-                      <span className="mr-1 tabular-nums text-[#C55A11]">{vista.orden}.{i + 1}</span> {m.texto}
+                      <span className="mr-1 tabular-nums text-gray-400">{vista.orden}.{i + 1}</span> {m.texto}
                     </NavLink>
                   ))}
                 </div>
               </div>
             )}
-            <div className="mt-3 overflow-hidden rounded-md">
-              <div className="bg-[#3FAE5A] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-white">Menú general</div>
-              <div className="space-y-0.5 bg-[#E2F5E6] p-1.5">
+            <div className="mt-3 overflow-hidden rounded-md border border-gray-200 border-t-2 border-t-[#3FAE5A] bg-gray-100/70">
+              <div className="px-3 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Menú general</div>
+              <div className="space-y-0.5 p-1.5">
                 <NavLink to="/comunicacion" className={enlaceGeneral}>Comunicación</NavLink>
                 <NavLink to="/seguimiento" className={enlaceGeneral}>Seguimiento por liceo</NavLink>
                 <NavLink to="/avance-proceso" className={enlaceGeneral}>Avance del proceso</NavLink>

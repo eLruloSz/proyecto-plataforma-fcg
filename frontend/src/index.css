@@ -54,6 +54,6 @@
   background: url('/fondo-formas.png') no-repeat center / contain;
 }
 /* Arriba a la derecha (espejada para que el borde cortado quede fuera de la pantalla) */
-.fondo-marca::before { top: -60px; right: -40px; width: 300px; height: 500px; transform: scaleX(-1); opacity: 0.14; }
+.fondo-marca::before { top: 0; right: -40px; width: 300px; height: 500px; transform: scaleX(-1); opacity: 0.14; }
 /* Abajo a la izquierda */
-.fondo-marca::after { bottom: -220px; left: -30px; width: 260px; height: 433px; opacity: 0.10; }
+.fondo-marca::after { bottom: 0; left: -30px; width: 260px; height: 433px; opacity: 0.10; }

@@ -24,19 +24,12 @@ function Cifra({ valor, texto, detalle, tono }: { valor: number; texto: string; 
   );
 }
 
-const ETIQUETAS = {
-  etapa: { texto: 'Esta etapa', clase: 'bg-[#ED7D31] text-white' },
-  pendiente: { texto: 'Pendiente', clase: 'bg-yellow-400 text-yellow-950' },
-} as const;
-
-/** Bloque del Inicio con una etiqueta de color que deja claro si es general, de la etapa o pendiente. */
-function Bloque({ tipo, titulo, explicacion, children }: { tipo: keyof typeof ETIQUETAS; titulo: string; explicacion: string; children: ReactNode }) {
-  const e = ETIQUETAS[tipo];
+/** Bloque del Inicio: título y una línea que explica de qué habla. */
+function Bloque({ titulo, explicacion, children }: { titulo: string; explicacion: string; children: ReactNode }) {
   return (
     <section className="space-y-3">
       <div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide ${e.clase}`}>{e.texto}</span>
           <h2 className="subtitulo">{titulo}</h2>
         </div>
         <p className="mt-1 text-xs text-gray-500">{explicacion}</p>
@@ -223,14 +216,14 @@ export function Dashboard() {
             </Caja>
           )}
 
-          <Bloque tipo="etapa" titulo={`Etapa ${t.etapa.orden}: ${t.etapa.nombre}`}
+          <Bloque titulo={`Etapa ${t.etapa.orden}: ${t.etapa.nombre}`}
             explicacion="Solo los estudiantes de esta etapa: cuántos llegaron y qué pasó con ellos.">
             <DatosEtapa t={t} />
             {t.etapa.tipo === 'INVITACION' && <DatosInvitacion data={data} />}
           </Bloque>
 
           {/* Las tareas pendientes de la etapa están en "Qué hacer ahora": aquí solo lo atrasado de ESTA etapa. */}
-          <Bloque tipo="pendiente" titulo="Pendiente de esta etapa"
+          <Bloque titulo="Pendiente de esta etapa"
             explicacion="Liceos atrasados en los hitos de esta etapa y lo que falta avanzar. Las tareas están en «Qué hacer ahora»; los correos esperando respuesta, en Comunicación.">
             {t.etapa.tipo === 'ENTREVISTA' && <PendienteEntrevistas etapaId={t.etapa.id} />}
             <SeguimientoInicio etapaId={t.etapa.id} />
