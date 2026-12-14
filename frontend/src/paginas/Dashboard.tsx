@@ -1,8 +1,11 @@
 import { ReactNode, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api, CalendarioEntrevistas, Dashboard as D, TareasEtapa } from '../api';
-import { useEtapa } from '../etapa';
+import { api, CalendarioEntrevistas, Dashboard as D, TareasEtapa, VistaAvance } from '../api';
+import { fechaEncuentro, useEncuentros } from './Encuentro';
+import { EncuentroPorColegio } from './Avance';
+import { useProceso } from '../Layout';
+import { numeroEtapa, useEtapa } from '../etapa';
 import { Caja, Cargando, ErrorCarga, EtiquetaParticipacion } from '../ui';
 import { TerminarEtapa } from './TerminarEtapa';
 import { SeguimientoInicio } from './SeguimientoCompacto';
@@ -101,13 +104,15 @@ function AvanceProceso({ data, etapaId }: { data: D; etapaId?: string }) {
 
 /** Foto de la etapa: lo mismo en todas (llegaron = avanzan + no avanzan + sin decidir). */
 function DatosEtapa({ t }: { t: TareasEtapa }) {
+  const { data: proceso } = useProceso();
+  const sig = t.siguiente ? proceso?.etapas.find((x) => x.id === t.siguiente!.id) : undefined;
   const r = t.resumen;
   const avanzan = r.marcados_pasa + r.confirmados_pasa;
   const noAvanzan = r.marcados_no_pasa + r.confirmados_no_pasa;
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
       <Cifra valor={r.total} texto="Llegaron a esta etapa" />
-      <Cifra valor={avanzan} texto={t.siguiente ? `Avanzan a la etapa ${t.siguiente.orden}` : 'Quedan como becarios'} tono="text-green-700"
+      <Cifra valor={avanzan} texto={t.siguiente ? `Avanzan a la ${sig ? numeroEtapa(proceso?.etapas, sig).etiqueta.toLowerCase() : `etapa ${t.siguiente.orden}`}` : 'Quedan como becarios'} tono="text-green-700"
         detalle={[r.confirmados_pasa < avanzan && `${r.confirmados_pasa} confirmados`, t.etapa.cupo && `cupo ${t.etapa.cupo}`].filter(Boolean).join(' · ') || undefined} />
       <Cifra valor={noAvanzan} texto="No avanzan" detalle={r.confirmados_no_pasa < noAvanzan ? `${r.confirmados_no_pasa} confirmados` : undefined} />
       <Cifra valor={r.pendientes_de_decidir} texto="Sin decidir" tono={r.pendientes_de_decidir ? 'text-yellow-600' : undefined} />
@@ -135,6 +140,118 @@ function PendienteEntrevistas({ etapaId }: { etapaId: string }) {
       <span className="text-gray-700">{partes.length ? partes.join(' · ') : 'Todas las entrevistas están al día.'}</span>
       <span className="whitespace-nowrap text-gray-500">Abrir calendario →</span>
     </Link>
+  );
+}
+
+/** Estudiantes de la etapa anterior con su resultado confirmado a los que aún no se les avisa por correo. */
+function AvisoEtapaAnterior({ orden }: { orden: number }) {
+  const { data: proceso } = useProceso();
+  const anterior = proceso?.etapas.find((x) => x.orden === orden - 1);
+  const { data } = useQuery({
+    queryKey: ['avance', anterior?.id], enabled: !!anterior,
+    queryFn: () => api.get<VistaAvance>(`/avance/${anterior!.id}`),
+  });
+  const r = data?.resumen;
+  if (!anterior || !r || r.sin_avisar_pasa + r.sin_avisar_no_pasa === 0) return null;
+  const enlace = (tipo: 'PASA' | 'NO_PASA') => `/comunicacion?nuevo=1&etapa=${anterior.id}&tipo=${tipo}&soloSinAviso=1&volver=${encodeURIComponent('/')}`;
+  return (
+    <Caja tono="amarillo" titulo={`Falta avisar el resultado de la etapa anterior (${anterior.nombre})`}>
+      <p>Hay estudiantes con su resultado confirmado a los que todavía no se les ha enviado el correo.</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {r.sin_avisar_pasa > 0 && <Link className="btn-secundario btn-chico" to={enlace('PASA')}>Avisar a los que avanzaron ({r.sin_avisar_pasa})</Link>}
+        {r.sin_avisar_no_pasa > 0 && <Link className="btn-secundario btn-chico" to={enlace('NO_PASA')}>Avisar a los que no avanzaron ({r.sin_avisar_no_pasa})</Link>}
+      </div>
+    </Caja>
+  );
+}
+
+/** Pendiente del encuentro online: quién no tiene fecha, fechas ya hechas sin asistencia y quién no se conectó. Una línea corta. */
+function PendienteEncuentro({ etapaId }: { etapaId: string }) {
+  const { data } = useQuery({ queryKey: ['avance', etapaId], queryFn: () => api.get<VistaAvance>(`/avance/${etapaId}`) });
+  const { data: encuentros } = useEncuentros();
+  if (!data || !encuentros) return null;
+  const vivos = data.estudiantes.filter((e) => e.en_esta_etapa && !e.confirmado);
+  const sinFecha = vivos.filter((e) => !e.encuentro_evento_id).length;
+  const pasadas = new Set(encuentros.filter((x) => new Date(x.fecha) < new Date()).map((x) => x.id));
+  const sinRegistrar = vivos.filter((e) => e.encuentro_evento_id && pasadas.has(e.encuentro_evento_id) && e.asistio_encuentro === null).length;
+  const noAsistieron = vivos.filter((e) => e.asistio_encuentro === false).length;
+  const sinEnlace = encuentros.filter((x) => !pasadas.has(x.id) && x.inscritos > 0 && !x.enlace).length;
+  const partes = [
+    sinFecha && `${sinFecha} sin fecha del encuentro`,
+    sinEnlace && `${sinEnlace} ${sinEnlace === 1 ? 'fecha' : 'fechas'} sin enlace de Teams`,
+    sinRegistrar && `${sinRegistrar} sin asistencia registrada (falta subir el informe de Teams)`,
+    noAsistieron && `${noAsistieron} no se conectaron`,
+  ].filter(Boolean) as string[];
+  return (
+    <Link to={`/avance/${etapaId}`} className="tarjeta flex items-center justify-between gap-3 px-4 py-3 text-sm hover:bg-gray-50">
+      <span className="text-gray-700">{partes.length ? partes.join(' · ') : 'El encuentro online está al día.'}</span>
+      <span className="whitespace-nowrap text-gray-500">Abrir encuentro →</span>
+    </Link>
+  );
+}
+
+/**
+ * Lo propio de la etapa del encuentro online: cuántos tienen fecha, cuántos se conectaron,
+ * cada fecha con sus inscritos y asistentes, y el detalle por colegio.
+ * Cuentan los que están en la etapa y los que ya pasaron por ella (no los que quedaron fuera sin asistencia).
+ */
+function DatosEncuentro({ etapaId }: { etapaId: string }) {
+  const { data } = useQuery({ queryKey: ['avance', etapaId], queryFn: () => api.get<VistaAvance>(`/avance/${etapaId}`) });
+  const { data: encuentros } = useEncuentros();
+  if (!data || !encuentros) return null;
+  const base = data.estudiantes.filter((e) => (e.en_esta_etapa || e.confirmado) && !(e.confirmado && e.resultado === 'NO_PASA' && e.asistio_encuentro === null));
+  const conFecha = base.filter((e) => e.encuentro_evento_id).length;
+  const asistieron = base.filter((e) => e.asistio_encuentro === true).length;
+  const noAsistieron = base.filter((e) => e.asistio_encuentro === false).length;
+  const pasadas = new Set(encuentros.filter((x) => new Date(x.fecha) < new Date()).map((x) => x.id));
+  const enPasadas = base.filter((e) => e.encuentro_evento_id && pasadas.has(e.encuentro_evento_id));
+  const sinRegistrar = enPasadas.filter((e) => e.asistio_encuentro === null).length;
+  const pct = (n: number, de: number) => (de ? `${Math.round((n / de) * 100)}%` : '');
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Cifra valor={conFecha} texto="Con fecha del encuentro" tono={conFecha === base.length ? 'text-green-700' : undefined}
+          detalle={base.length - conFecha ? `${base.length - conFecha} sin fecha` : 'todos tienen fecha'} />
+        <Cifra valor={asistieron} texto="Se conectaron" tono="text-green-700"
+          detalle={enPasadas.length ? `${pct(asistieron, enPasadas.length)} de los inscritos en fechas ya hechas` : 'ningún encuentro realizado'} />
+        <Cifra valor={noAsistieron} texto="No se conectaron" tono={noAsistieron ? 'text-red-700' : undefined} />
+        <Cifra valor={sinRegistrar} texto="Sin asistencia registrada" tono={sinRegistrar ? 'text-yellow-600' : undefined}
+          detalle={sinRegistrar ? 'falta subir el informe de Teams' : undefined} />
+      </div>
+      {encuentros.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {encuentros.map((x) => {
+            const paso = pasadas.has(x.id);
+            const sinReg = x.inscritos - x.asistentes - x.ausentes;
+            return (
+              <Link key={x.id} to={`/avance/${etapaId}`} className="tarjeta block p-4 hover:bg-gray-50">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold capitalize text-gray-900">{fechaEncuentro(x.fecha)}</span>
+                  <span className={`rounded px-1.5 py-0.5 text-[11px] ${paso ? 'bg-gray-100 text-gray-600' : 'bg-green-50 text-green-800'}`}>{paso ? 'realizado' : 'próximo'}</span>
+                </div>
+                <div className="mt-2 text-sm text-gray-700">
+                  <strong className="tabular-nums">{x.inscritos}</strong> inscritos
+                  {paso && <>
+                    {' · '}<strong className="tabular-nums text-green-700">{x.asistentes}</strong> se conectaron
+                    {' · '}<strong className="tabular-nums text-red-700">{x.ausentes}</strong> no
+                  </>}
+                </div>
+                {paso && x.inscritos > 0 && (
+                  <div className="mt-2 h-1.5 overflow-hidden rounded bg-gray-100" aria-hidden="true">
+                    <div className="h-full bg-green-600" style={{ width: `${(x.asistentes / x.inscritos) * 100}%` }} />
+                  </div>
+                )}
+                <div className="mt-1 text-xs text-gray-400">
+                  {paso ? (sinReg > 0 ? <span className="text-yellow-700">{sinReg} sin asistencia registrada</span> : `${pct(x.asistentes, x.inscritos)} de asistencia`)
+                    : x.enlace ? 'con enlace de Teams' : <span className="text-yellow-700">falta el enlace de Teams</span>}
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+      <EncuentroPorColegio estudiantes={data.estudiantes} />
+    </>
   );
 }
 
@@ -186,6 +303,7 @@ function DatosInvitacion({ data }: { data: D }) {
  */
 export function Dashboard() {
   const { vista, consultando } = useEtapa();
+  const { data: proceso } = useProceso();
   const { fijo } = usePanelTareas();
   const [terminando, setTerminando] = useState(false);
   const { data, isLoading, error } = useQuery({ queryKey: ['dashboard'], queryFn: () => api.get<D>('/dashboard') });
@@ -200,7 +318,7 @@ export function Dashboard() {
     <div className="max-w-7xl space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-          {data.proceso.nombre} · Etapa {t.etapa.orden} de {t.total_etapas}{consultando ? ' (consulta)' : ''}
+          {data.proceso.nombre} · {vista ? `${numeroEtapa(proceso?.etapas, vista).etiqueta} de ${numeroEtapa(proceso?.etapas, vista).total}` : `Etapa ${t.etapa.orden} de ${t.total_etapas}`}{consultando ? ' (consulta)' : ''}
         </p>
         <h1 className="mt-1 text-xl font-semibold text-gray-900">{t.etapa.nombre}</h1>
         {t.etapa.descripcion && <p className="text-sm text-gray-500">{t.etapa.descripcion}</p>}
@@ -227,12 +345,15 @@ export function Dashboard() {
             explicacion="Solo los estudiantes de esta etapa: cuántos llegaron y qué pasó con ellos.">
             <DatosEtapa t={t} />
             {t.etapa.tipo === 'INVITACION' && <DatosInvitacion data={data} />}
+            {t.etapa.tipo === 'ENCUENTRO' && <DatosEncuentro etapaId={t.etapa.id} />}
           </Bloque>
 
           {/* Las tareas pendientes de la etapa están en "Qué hacer ahora": aquí solo lo atrasado de ESTA etapa. */}
           <Bloque tipo="pendiente" titulo="Pendiente de esta etapa"
             explicacion="Liceos atrasados en los hitos de esta etapa y lo que falta avanzar. Las tareas están en «Qué hacer ahora»; los correos esperando respuesta, en Comunicación.">
             {t.etapa.tipo === 'ENTREVISTA' && <PendienteEntrevistas etapaId={t.etapa.id} />}
+            {!consultando && <AvisoEtapaAnterior orden={t.etapa.orden} />}
+            {t.etapa.tipo === 'ENCUENTRO' && <PendienteEncuentro etapaId={t.etapa.id} />}
             <SeguimientoInicio etapaId={t.etapa.id} />
           </Bloque>
         </div>

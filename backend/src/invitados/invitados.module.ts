@@ -10,6 +10,7 @@ import {
 } from 'class-validator';
 import { InvitadosService } from './invitados.service';
 import { ImportarContactosService } from './importar-contactos.service';
+import { ImportarEncuentroService } from './importar-encuentro.service';
 import { TAMANO_MAXIMO } from '../common/archivos.service';
 import { Usuario, UsuarioSesion } from '../auth/public.decorator';
 
@@ -48,6 +49,28 @@ class AsistenciaEncuentroDto {
   /** Los inscritos en la fecha que NO asistieron; todos los demás quedan como "asistió". */
   @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) ausentes: string[];
 }
+class EditarEncuentroDto {
+  @IsOptional() @IsISO8601() fecha?: string;
+  @IsOptional() @ValidateIf((o) => o.enlace !== null && o.enlace !== '') @IsUrl({}, { message: 'El enlace no es una dirección válida.' }) @MaxLength(500)
+  enlace?: string | null;
+}
+class AsignacionEncuentroDto {
+  @IsUUID() postulacionId: string;
+  /** Una fecha que ya existe… */
+  @IsOptional() @IsUUID() eventoId?: string;
+  /** …o una nueva (se crea al guardar). */
+  @IsOptional() @IsISO8601() nuevaFecha?: string;
+}
+class ImportarInscripcionesDto {
+  @IsArray() @ArrayNotEmpty() @ArrayMaxSize(2000) @ValidateNested({ each: true }) @Type(() => AsignacionEncuentroDto)
+  asignaciones: AsignacionEncuentroDto[];
+}
+class AsistenciaTeamsDto {
+  /** Estudiantes que se conectaron (según el informe de Teams, revisado en pantalla). */
+  @IsArray() @ArrayMaxSize(2000) @IsUUID('all', { each: true }) presentes: string[];
+  /** true: los demás inscritos en la fecha quedan como "no asistió". */
+  @IsBoolean() marcarAusentes: boolean;
+}
 class ComentarioDto {
   @IsString() @MinLength(1) @MaxLength(4000) texto: string;
 }
@@ -56,7 +79,11 @@ class ComentarioDto {
 @ApiBearerAuth()
 @Controller()
 export class InvitadosController {
-  constructor(private readonly svc: InvitadosService, private readonly importar: ImportarContactosService) {}
+  constructor(
+    private readonly svc: InvitadosService,
+    private readonly importar: ImportarContactosService,
+    private readonly encuentro: ImportarEncuentroService,
+  ) {}
 
   /**
    * Excel de respuestas del formulario (Microsoft Forms): muestra a qué invitado
@@ -118,6 +145,12 @@ export class InvitadosController {
     return this.svc.crearEncuentro(dto.fecha, dto.enlace, u.id);
   }
 
+  /** Enlace de Teams (o día y hora) de una fecha ya creada. */
+  @Patch('encuentros/:id')
+  editarEncuentro(@Param('id', ParseUUIDPipe) id: string, @Body() dto: EditarEncuentroDto, @Usuario() u: UsuarioSesion) {
+    return this.encuentro.editarFecha(id, dto, u.id);
+  }
+
   /** Inscribe a varios estudiantes de una vez en una fecha del encuentro. */
   @Post('encuentros/:id/inscribir')
   @HttpCode(200)
@@ -132,11 +165,46 @@ export class InvitadosController {
     return this.svc.registrarAsistencia(id, dto.ausentes, u.id);
   }
 
+  /**
+   * Excel del formulario de horarios (Microsoft Forms): a qué estudiante corresponde cada
+   * respuesta y en qué fecha queda. No guarda nada. `mapeo` (JSON, opcional) fija las columnas.
+   */
+  @Post('encuentros/importar-inscripciones/previsualizar')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: TAMANO_MAXIMO } }))
+  previsualizarInscripciones(@UploadedFile() archivo: Express.Multer.File, @Body('mapeo') mapeo?: string) {
+    return this.encuentro.previsualizarInscripciones(archivo, mapeo);
+  }
+
+  /** Inscribe a los estudiantes revisados en su fecha (crea las fechas que falten). */
+  @Post('encuentros/importar-inscripciones')
+  @HttpCode(200)
+  confirmarInscripciones(@Body() dto: ImportarInscripcionesDto, @Usuario() u: UsuarioSesion) {
+    return this.encuentro.confirmarInscripciones(dto.asignaciones, u.id);
+  }
+
+  /** Informe de asistencia de Teams de una fecha: a qué estudiante corresponde cada nombre. No guarda nada. */
+  @Post('encuentros/:id/asistencia-teams/previsualizar')
+  @HttpCode(200)
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: TAMANO_MAXIMO } }))
+  previsualizarTeams(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() archivo: Express.Multer.File) {
+    return this.encuentro.previsualizarTeams(id, archivo);
+  }
+
+  /** Guarda la asistencia revisada a partir del informe de Teams. */
+  @Post('encuentros/:id/asistencia-teams')
+  @HttpCode(200)
+  confirmarTeams(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AsistenciaTeamsDto, @Usuario() u: UsuarioSesion) {
+    return this.encuentro.confirmarTeams(id, dto.presentes, dto.marcarAusentes, u.id);
+  }
+
   @Delete('encuentros/:id')
   eliminarEncuentro(@Param('id', ParseUUIDPipe) id: string, @Usuario() u: UsuarioSesion) {
     return this.svc.eliminarEncuentro(id, u.id);
   }
 }
 
-@Module({ controllers: [InvitadosController], providers: [InvitadosService, ImportarContactosService] })
+@Module({ controllers: [InvitadosController], providers: [InvitadosService, ImportarContactosService, ImportarEncuentroService] })
 export class InvitadosModule {}

@@ -3,9 +3,8 @@ import { DataSource } from 'typeorm';
 import { ProcesoActualService } from '../common/proceso-actual.service';
 import { AuditoriaService } from '../common/auditoria.service';
 import { normalizarRut } from '../common/rut';
-import { normalizar } from '../nominas/parser';
 import {
-  CAMPOS, interpretarAcepta, leerRespuestas, limpiarEmail, limpiarTelefono, Mapeo, palabrasNombre, puntajeNombre,
+  CAMPOS, interpretarAcepta, leerRespuestas, limpiarEmail, limpiarTelefono, Mapeo, palabrasNombre, puntajeNombre, reconocerLiceo,
 } from './respuestas-formulario';
 
 interface InvitadoBase {
@@ -91,7 +90,7 @@ export class ImportarContactosService {
       const confirmacion = interpretarAcepta(r.acepta);
       if (r.acepta && !confirmacion) avisos.push(`No se entendió la respuesta "${r.acepta}" a si acepta postular: no se carga.`);
 
-      const liceo = this.reconocerLiceo(r.liceo, liceos);
+      const liceo = reconocerLiceo(r.liceo, liceos);
       if (r.liceo && !liceo) avisos.push(`No se reconoció el liceo "${r.liceo}"; se buscó en todos.`);
 
       // 1. Por RUT, siempre que el nombre no contradiga (un RUT mal copiado
@@ -241,25 +240,5 @@ export class ImportarContactosService {
         { invitados: ids.length, respuestasPostular: listos.filter((x) => x!.confirmacion).length }, em);
     });
     return { actualizados: listos.length };
-  }
-
-  /** "16. Colegio NSA", "16", "Colegio Nuestra Señora de Andacollo" → el liceo. */
-  private reconocerLiceo(texto: string | null, liceos: { id: string; codigo: string; nombre: string }[]) {
-    if (!texto) return null;
-    const num = texto.trim().match(/^0*(\d{1,3})\b/);
-    if (num) {
-      const l = liceos.find((x) => Number(x.codigo) === Number(num[1]));
-      if (l) return l;
-    }
-    const ignorar = new Set(['liceo', 'colegio', 'de', 'del', 'la', 'el', 'los', 'las', 'y', 'escuela', 'instituto', 'bicentenario', 'excelencia']);
-    const palabras = (s: string) => normalizar(s).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !ignorar.has(w));
-    const buscadas = palabras(texto);
-    if (!buscadas.length) return null;
-    const puntajes = liceos
-      .map((l) => { const p = new Set(palabras(l.nombre)); return { l, n: buscadas.filter((w) => p.has(w)).length }; })
-      .filter((x) => x.n > 0)
-      .sort((a, b) => b.n - a.n);
-    if (!puntajes.length || (puntajes[1] && puntajes[1].n === puntajes[0].n)) return null;
-    return puntajes[0].l;
   }
 }

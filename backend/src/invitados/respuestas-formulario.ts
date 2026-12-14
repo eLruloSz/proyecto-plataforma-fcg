@@ -260,3 +260,27 @@ export function puntajeNombre(respuesta: string[], inv: { nombres: string; apell
   if (apM.length && apM.every(esta)) p += 2;
   return p;
 }
+
+// ---------------------------------------------------------------------------
+// Liceo escrito en el formulario
+// ---------------------------------------------------------------------------
+
+/** "16. Colegio NSA", "16", "Colegio Nuestra Señora de Andacollo" → el liceo. */
+export function reconocerLiceo(texto: string | null, liceos: { id: string; codigo: string; nombre: string }[]) {
+  if (!texto) return null;
+  const num = texto.trim().match(/^0*(\d{1,3})\b/);
+  if (num) {
+    const l = liceos.find((x) => Number(x.codigo) === Number(num[1]));
+    if (l) return l;
+  }
+  const ignorar = new Set(['liceo', 'colegio', 'de', 'del', 'la', 'el', 'los', 'las', 'y', 'escuela', 'instituto', 'bicentenario', 'excelencia']);
+  const palabras = (s: string) => normalizar(s).split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !ignorar.has(w));
+  const buscadas = palabras(texto);
+  if (!buscadas.length) return null;
+  const puntajes = liceos
+    .map((l) => { const p = new Set(palabras(l.nombre)); return { l, n: buscadas.filter((w) => p.has(w)).length }; })
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n);
+  if (!puntajes.length || (puntajes[1] && puntajes[1].n === puntajes[0].n)) return null;
+  return puntajes[0].l;
+}

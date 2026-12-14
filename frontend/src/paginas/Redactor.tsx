@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, EnvioDetalle, FiltroEtapa, Grupo, GRUPOS, Invitado, Liceo, Plantilla, PreviaEnvio, PROPOSITOS, SolicitudEnvio, TipoFiltroEtapa } from '../api';
+import { fechaEncuentro, useEncuentros } from './Encuentro';
 import { useProceso } from '../Layout';
 import { PROPOSITOS_DE_ETAPA, tipoEtapa, useEtapa } from '../etapa';
 import { Caja, Etiqueta, useAviso } from '../ui';
@@ -21,6 +22,9 @@ const TEXTO_FILTRO: Record<TipoFiltroEtapa, string> = {
   FALTAN_REQUISITOS: 'los estudiantes a los que les faltan documentos en',
   PASA: 'los estudiantes que avanzan',
   NO_PASA: 'los estudiantes que no continúan después de',
+  ENCUENTRO_SIN_FECHA: 'los estudiantes que aún no eligen fecha del encuentro online en',
+  ENCUENTRO_FECHA: 'los estudiantes inscritos en el encuentro online del',
+  ENCUENTRO_AUSENTES: 'los estudiantes que no se conectaron al encuentro online',
 };
 
 const ESTUDIANTES = { todos: 'Todos los invitados', PENDIENTE: 'Solo los que no han respondido', CONFIRMADO: 'Solo los que aceptaron' } as const;
@@ -48,6 +52,8 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
   const filtro = inicial.filtroEtapa;
   const entrevista = inicial.entrevista;
   const etapaFiltro = proceso?.etapas.find((e) => e.id === filtro?.etapaId);
+  const { data: encuentros } = useEncuentros();
+  const fechaFiltroEncuentro = filtro?.eventoId ? encuentros?.find((x) => x.id === filtro.eventoId) : undefined;
   const origen = inicial.reenviar ?? inicial.base;
   const [grupo, setGrupo] = useState<Grupo>(filtro ? 'POSTULANTES' : origen?.grupo ?? inicial.grupo ?? 'CONTRAPARTES');
   const [liceoIds, setLiceoIds] = useState<string[]>(inicial.liceoIds ?? []);
@@ -198,7 +204,10 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
 
       {filtro && (
         <Caja tono="azul">
-          Para: <strong>{TEXTO_FILTRO[filtro.tipo]} {filtro.tipo === 'PASA' ? 'de' : ''} “{etapaFiltro?.nombre ?? 'la etapa'}”</strong>
+          Para: <strong>{TEXTO_FILTRO[filtro.tipo]}{' '}
+            {filtro.tipo === 'ENCUENTRO_FECHA' || filtro.tipo === 'ENCUENTRO_AUSENTES'
+              ? (fechaFiltroEncuentro ? `${filtro.tipo === 'ENCUENTRO_AUSENTES' ? 'del ' : ''}${fechaEncuentro(fechaFiltroEncuentro.fecha)}` : filtro.tipo === 'ENCUENTRO_AUSENTES' ? '(todas las fechas)' : '')
+              : <>{filtro.tipo === 'PASA' ? 'de' : ''} “{etapaFiltro?.nombre ?? 'la etapa'}”</>}</strong>
           {filtro.soloSinAviso ? ' (solo los que aún no han sido avisados)' : ''}.
           {(filtro.tipo === 'PASA' || filtro.tipo === 'NO_PASA') && ' Al enviar, quedan marcados como avisados.'}
           {' '}En “Revisar destinatarios” ves exactamente a quién le llega.

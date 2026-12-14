@@ -39,11 +39,19 @@ export interface FilaRanking {
   posicion: number | null;
 }
 
+/**
+ * Puntaje máximo de cada parte, leído del título de la columna en la pestaña usada
+ * ("Puntaje Académico (35)", "Pje. Socio econ. (50)", "Comp. Y Part. (15)").
+ * null si el título no trae el número. El total es el del título o, si no lo trae, la suma.
+ */
+export interface MaximosRanking { academico: number | null; socioeconomico: number | null; compromiso: number | null; total: number | null }
+
 export interface LecturaRanking {
   hojas: { nombre: string; filas: number }[];
   hoja: string | null;
   filas: FilaRanking[];
   advertencias: string[];
+  maximos?: MaximosRanking;
 }
 
 type Clave = keyof Omit<FilaRanking, 'fila'>;
@@ -85,18 +93,19 @@ export function leerNumero(v: string | number | null): number | null {
 }
 
 /** Busca en las primeras filas la de los títulos (la que tiene "Id." y algún apellido). */
-function filaDeTitulos(ws: ExcelJS.Worksheet): { fila: number; columnas: Map<number, Clave> } | null {
+function filaDeTitulos(ws: ExcelJS.Worksheet): { fila: number; columnas: Map<number, Clave>; textos: Map<Clave, string> } | null {
   for (let r = 1; r <= Math.min(ws.rowCount, 15); r++) {
     const columnas = new Map<number, Clave>();
+    const textos = new Map<Clave, string>();
     const usadas = new Set<Clave>();
     ws.getRow(r).eachCell({ includeEmpty: false }, (cell, col) => {
       const v = valorCelda(cell);
       if (v === null) return;
       const clave = claveDeTitulo(normalizar(String(v)));
       // Si una columna se repite, vale la primera.
-      if (clave && !usadas.has(clave)) { columnas.set(col, clave); usadas.add(clave); }
+      if (clave && !usadas.has(clave)) { columnas.set(col, clave); usadas.add(clave); textos.set(clave, String(v)); }
     });
-    if (usadas.has('id') && (usadas.has('apellidoPaterno') || usadas.has('nombre'))) return { fila: r, columnas };
+    if (usadas.has('id') && (usadas.has('apellidoPaterno') || usadas.has('nombre'))) return { fila: r, columnas, textos };
   }
   return null;
 }
@@ -161,5 +170,19 @@ export async function leerRanking(buffer: Buffer, hojaElegida?: string): Promise
   if (filas.length && filas.every((f) => f.posicion === null)) {
     advertencias.push('El archivo no trae la columna "Ranking": se ordenará por Puntaje Total.');
   }
-  return { hojas, hoja: elegida.ws.name, filas, advertencias };
+  return { hojas, hoja: elegida.ws.name, filas, advertencias, maximos: maximosDe(elegida.titulos.textos) };
+}
+
+/** "Puntaje Académico\n(35)" → 35. Toma el último número entre paréntesis del título. */
+function maximosDe(textos: Map<Clave, string>): MaximosRanking {
+  const de = (k: Clave) => {
+    const m = [...(textos.get(k) ?? '').matchAll(/\(\s*(\d+(?:[.,]\d+)?)\s*\)/g)].pop();
+    return m ? Number(m[1].replace(',', '.')) : null;
+  };
+  const academico = de('puntajeAcademico');
+  const socioeconomico = de('puntajeSocioeconomico');
+  const compromiso = de('puntajeCompromiso');
+  const partes = [academico, socioeconomico, compromiso];
+  const total = de('puntajeTotal') ?? (partes.every((x) => x !== null) ? partes.reduce((a, b) => a! + b!, 0) : null);
+  return { academico, socioeconomico, compromiso, total };
 }

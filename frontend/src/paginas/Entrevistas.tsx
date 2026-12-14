@@ -279,7 +279,11 @@ export function Entrevistas() {
   // El botón verde es el paso que toca: el más avanzado que tenga pendientes. Los demás, en blanco (o gris si no hay nada).
   const paso = porAvisarEstudiante.length ? 'ESTUDIANTE' : esperandoColegio.length ? 'ACEPTO' : porEnviarColegio.length ? 'COLEGIO' : null;
   const clasePaso = (p: 'COLEGIO' | 'ACEPTO' | 'ESTUDIANTE') =>
-    `btn-chico w-full justify-center disabled:cursor-not-allowed disabled:opacity-50 ${paso === p ? 'btn-primario' : 'btn-secundario text-gray-500'}`;
+    `w-full justify-start gap-2 py-2.5 text-sm disabled:cursor-not-allowed disabled:opacity-50 ${paso === p ? 'btn-primario shadow-sm' : 'btn-secundario text-gray-600'}`;
+  /** Número del paso a la izquierda del botón (1 consultar al colegio, 2 confirmó, 3 consultar al estudiante). */
+  const numeroPaso = (n: number, p: 'COLEGIO' | 'ACEPTO' | 'ESTUDIANTE') => (
+    <span className={`inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${paso === p ? 'bg-white text-marca-700' : 'bg-gray-100 text-gray-500'}`}>{n}</span>
+  );
   const irAComunicacion = (paso: 'COLEGIO' | 'ESTUDIANTE') => navegar(
     `/comunicacion?proposito=${paso === 'COLEGIO' ? 'SOLICITUD_ENTREVISTA' : 'CONFIRMACION_ENTREVISTA'}&liceo=${colegioId}&entrevista=${data.etapa.id}&paso=${paso}&volver=${encodeURIComponent(`/entrevistas/${data.etapa.id}`)}`);
   const cuenta = (s: EstadoEntrevista) => visibles.filter((e) => estadoVisible(e) === s).length;
@@ -356,7 +360,7 @@ export function Entrevistas() {
         </span>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_280px]">
+      <div className="grid gap-4 xl:grid-cols-[1fr_310px]">
         {/* Grilla de la semana */}
         <div className="tarjeta overflow-x-auto">
           <table className="w-full min-w-[720px] table-fixed border-collapse text-sm">
@@ -438,11 +442,26 @@ export function Entrevistas() {
         <aside className="tarjeta h-fit">
           <div className="space-y-1.5 border-b border-gray-200 px-3 py-2.5">
             <h2 className="subtitulo">Estudiantes ({lista.length})</h2>
-            <select aria-label="Colegio" className="input w-full min-w-0 py-1 text-xs" value={colegio}
-              title={colegio ? colegioNombre : 'Todos los colegios'} onChange={(ev) => elegirColegio(ev.target.value)}>
-              <option value="">Todos los colegios · {totalPendientes} por agendar</option>
-              {colegios.map((c) => <option key={c.codigo} value={c.codigo}>{corto(c.nombre)} · {c.pendientes} por agendar</option>)}
-            </select>
+            {/* Colegio: el filtro principal. Con un colegio elegido aparecen los botones de correo y de confirmación. */}
+            <div className={`rounded-md border p-2 ${colegio ? 'border-green-300 bg-green-50' : 'border-[#ED7D31]/60 bg-[#FCE4D6]/50'}`}>
+              <label htmlFor="filtro-colegio" className="mb-1 flex items-baseline justify-between gap-2 text-xs font-semibold text-gray-800">
+                {colegio ? 'Colegio elegido' : 'Elige un colegio'}
+                <span className="font-normal text-gray-500">
+                  {colegio ? `${colegios.find((c) => c.codigo === colegio)?.pendientes ?? 0} por agendar` : `${totalPendientes} por agendar`}
+                </span>
+              </label>
+              <select id="filtro-colegio" aria-label="Colegio" className="input w-full min-w-0 py-2 text-sm font-medium" value={colegio}
+                title={colegio ? colegioNombre : 'Todos los colegios'} onChange={(ev) => elegirColegio(ev.target.value)}>
+                <option value="">Todos los colegios</option>
+                {colegios.map((c) => <option key={c.codigo} value={c.codigo}>{corto(c.nombre)}{c.pendientes ? ` · ${c.pendientes}` : ''}</option>)}
+              </select>
+              {!colegio && !soloLectura && (
+                <p className="mt-1 text-[11px] leading-snug text-[#8A3B0C]">Elígelo para consultar al colegio, marcar lo que confirmó y avisar a los estudiantes.</p>
+              )}
+              {colegio && (
+                <button className="mt-1 text-[11px] text-gray-500 underline hover:text-gray-800" onClick={() => elegirColegio('')}>Ver todos los colegios</button>
+              )}
+            </div>
             <select aria-label="Color (estado)" className="input w-full min-w-0 py-1 text-xs" value={estadoSel}
               onChange={(ev) => setEstadoSel(ev.target.value as EstadoEntrevista | 'SIN_FECHA' | '')}>
               <option value="">Todos los colores ({delPanel.length})</option>
@@ -450,24 +469,24 @@ export function Entrevistas() {
               {ORDEN_ESTADOS.map((st) => <option key={st} value={st}>{CUADRO[st]} {ESTADOS[st].texto} ({cuantos(st)})</option>)}
             </select>
             <p className="text-[11px] leading-snug text-gray-500">Arrastra a un bloque o haz clic.</p>
-            {!soloLectura && (
-              <div className="space-y-1 border-t border-gray-100 pt-1.5">
-                {!colegio && <p className="text-[11px] leading-snug text-gray-500">✉ Elige un colegio para enviarle correos.</p>}
+            {!soloLectura && colegio && (
+              <div className="space-y-1.5 border-t border-gray-100 pt-2">
+                <p className="text-xs font-semibold text-gray-800">Pasos con este colegio</p>
                 {colegio && (
                   <>
                     <button className={clasePaso('COLEGIO')} disabled={!porEnviarColegio.length}
                       title="Envía a la contraparte del colegio los horarios para que confirme su disponibilidad" onClick={() => irAComunicacion('COLEGIO')}>
-                      ✉ Consultar al colegio ({porEnviarColegio.length})
+                      {numeroPaso(1, 'COLEGIO')} ✉ Consultar al colegio <span className="ml-auto tabular-nums">({porEnviarColegio.length})</span>
                     </button>
                     <button className={clasePaso('ACEPTO')} disabled={!esperandoColegio.length}
                       title="Cuando el colegio responda, elige cuáles horarios aceptó" onClick={() => { setAceptan(esperandoColegio); setMarcados(new Set(esperandoColegio.map((x) => x.id))); }}>
-                      ✓ Colegio confirmó ({esperandoColegio.length})
+                      {numeroPaso(2, 'ACEPTO')} ✓ Colegio confirmó <span className="ml-auto tabular-nums">({esperandoColegio.length})</span>
                     </button>
                     <button className={clasePaso('ESTUDIANTE')} disabled={!porAvisarEstudiante.length}
                       title="Envía a cada estudiante su fecha y hora para que confirme" onClick={() => irAComunicacion('ESTUDIANTE')}>
-                      ✉ Consultar al estudiante ({porAvisarEstudiante.length})
+                      {numeroPaso(3, 'ESTUDIANTE')} ✉ Consultar al estudiante <span className="ml-auto tabular-nums">({porAvisarEstudiante.length})</span>
                     </button>
-                    {sinFechaColegio > 0 && <p className="text-[11px] leading-snug text-gray-500">Quedan fuera: {sinFechaColegio} sin fecha.</p>}
+                    {sinFechaColegio > 0 && <p className="text-xs leading-snug text-gray-500">Quedan fuera: {sinFechaColegio} sin fecha.</p>}
                   </>
                 )}
               </div>

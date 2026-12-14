@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, CargaRanking, FichaPostulacion, PreviaRanking, VistaAvance } from '../api';
+import { api, CargaRanking, FichaPostulacion, MaximosRanking, PreviaRanking, VistaAvance } from '../api';
 import { Caja, Etiqueta, fecha, Icono, Modal, useAviso } from '../ui';
 
 type Fila = VistaAvance['estudiantes'][number];
@@ -20,19 +20,24 @@ export const columnasRanking = (detalle: boolean) => (detalle ? 6 : 3);
 export function EncabezadoLugar() {
   return <th title="Lugar en el ranking general">Ranking</th>;
 }
-export function EncabezadosRanking({ detalle }: { detalle: boolean }) {
+/** " /35" según el Excel cargado; sin dato, nada (no se inventa un máximo). */
+const sobre = (n: number | null | undefined) => (n ? <span className="font-normal text-gray-400">/{n}</span> : null);
+
+export function EncabezadosRanking({ detalle, maximos }: { detalle: boolean; maximos?: MaximosRanking | null }) {
+  const m = maximos ?? { academico: null, socioeconomico: null, compromiso: null, total: null };
+  const max = (n: number | null) => (n ? ` (máx. ${n}, según el Excel del ranking)` : '');
   return (
     <>
       <th title="% del Registro Social de Hogares (del Excel del ranking)">% RSH</th>
       <th className="text-right" title="Ingreso per cápita del hogar (del Excel del ranking)">IPC</th>
       {detalle && (
         <>
-          <th className="text-right" title="Puntaje académico (máx. 35): según el lugar del estudiante en su liceo (1° → 35, 2° → 30, 3° → 25)">Pje Académico <span className="font-normal text-gray-400">/35</span></th>
-          <th className="text-right" title="Puntaje socioeconómico (máx. 40) = I.P.C. (máx. 30) + nivel educacional de los padres + vulnerabilidad">Pje Socioeconómico <span className="font-normal text-gray-400">/40</span></th>
-          <th className="text-right" title="Compromiso y participación (máx. 25)">Pje Participación <span className="font-normal text-gray-400">/25</span></th>
+          <th className="text-right" title={`Puntaje académico${max(m.academico)}: según el lugar del estudiante en su liceo`}>Pje Académico {sobre(m.academico)}</th>
+          <th className="text-right" title={`Puntaje socioeconómico${max(m.socioeconomico)}: I.P.C. + nivel educacional de los padres + vulnerabilidad`}>Pje Socioeconómico {sobre(m.socioeconomico)}</th>
+          <th className="text-right" title={`Compromiso y participación${max(m.compromiso)}`}>Pje Participación {sobre(m.compromiso)}</th>
         </>
       )}
-      <th className="text-right" title="Puntaje total (máx. 100 = 35 + 40 + 25)">Pje Total <span className="font-normal text-gray-400">/100</span></th>
+      <th className="text-right" title={`Puntaje total${max(m.total)}`}>Pje Total {sobre(m.total)}</th>
     </>
   );
 }

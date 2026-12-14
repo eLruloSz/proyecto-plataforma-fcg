@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, InicioProceso, Proceso, TareasEtapa } from '../api';
 import { useProceso } from '../Layout';
-import { useEtapa } from '../etapa';
+import { numeroEtapa, useEtapa } from '../etapa';
 import { Caja, Cargando, Modal, useAviso } from '../ui';
 
 /**
@@ -44,7 +44,8 @@ export function TerminarEtapa({ etapaId, onCerrar, mensaje }: { etapaId: string;
       ['tareas', 'avance', 'dashboard', 'entrevistas', 'invitados'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       verEtapa(null);
       navegar('/');
-      avisar(`Comenzó la etapa ${t!.siguiente!.orden}: ${t!.siguiente!.nombre}`);
+      const sig = p.etapas.find((x) => x.id === t!.siguiente!.id);
+      avisar(`Comenzó la ${sig ? numeroEtapa(p.etapas, sig).etiqueta.toLowerCase() : `etapa ${t!.siguiente!.orden}`}: ${t!.siguiente!.nombre}`);
       onCerrar();
     },
     onError: (e: Error) => avisar(e.message, 'error'),

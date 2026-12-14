@@ -36,6 +36,9 @@ export interface SolicitudEnvio {
    *  EN_ETAPA: los que están ahora en la etapa
    *  FALTAN_REQUISITOS: los que están en la etapa y les falta algún requisito
    *  PASA / NO_PASA: los que tienen ese resultado CONFIRMADO en la etapa
+   *  ENCUENTRO_SIN_FECHA: en la etapa y sin fecha del encuentro online (no se han inscrito)
+   *  ENCUENTRO_FECHA: inscritos en la fecha `eventoId` del encuentro (confirmación / recordatorio con el enlace)
+   *  ENCUENTRO_AUSENTES: inscritos que no se conectaron (en `eventoId`, o en cualquier fecha si no viene)
    * soloSinAviso: (PASA / NO_PASA) solo a quienes aún no se les avisó.
    */
   filtroEtapa?: FiltroEtapa;
@@ -48,9 +51,14 @@ export interface SolicitudEnvio {
   entrevista?: { etapaId: string; paso: 'COLEGIO' | 'ESTUDIANTE' };
 }
 
+export type TipoFiltroEtapa = 'EN_ETAPA' | 'FALTAN_REQUISITOS' | 'PASA' | 'NO_PASA'
+  | 'ENCUENTRO_SIN_FECHA' | 'ENCUENTRO_FECHA' | 'ENCUENTRO_AUSENTES';
+
 export interface FiltroEtapa {
   etapaId: string;
-  tipo: 'EN_ETAPA' | 'FALTAN_REQUISITOS' | 'PASA' | 'NO_PASA';
+  tipo: TipoFiltroEtapa;
+  /** Fecha del encuentro online (ENCUENTRO_FECHA / ENCUENTRO_AUSENTES). */
+  eventoId?: string;
   soloSinAviso?: boolean;
 }
 
@@ -79,6 +87,11 @@ interface Destinatario {
   horarios?: string;
   fechaEntrevista?: string;
   horaEntrevista?: string;
+  /** Encuentro online: {{fecha_encuentro}}, {{hora_encuentro}}, {{enlace_encuentro}} (al estudiante) y {{faltan_encuentro}} (al liceo). */
+  fechaEncuentro?: string;
+  horaEncuentro?: string;
+  enlaceEncuentro?: string;
+  faltanEncuentro?: string;
 }
 
 interface Excluido {
@@ -287,6 +300,24 @@ export class EnviosService {
     const [e] = await this.ds.query(`SELECT 1 FROM etapas WHERE id = $1 AND proceso_id = $2`, [f.etapaId, procesoId]);
     if (!e) throw new NotFoundException('Etapa no encontrada.');
     let sql: string;
+    if (f.tipo === 'ENCUENTRO_SIN_FECHA') {
+      sql = `SELECT p.id FROM postulaciones p
+              WHERE p.etapa_id = $1 AND p.estado NOT IN ('NO_CONTINUA', 'DESISTIO') AND p.encuentro_evento_id IS NULL`;
+      return (await this.ds.query(sql, [f.etapaId])).map((r: any) => r.id);
+    }
+    if (f.tipo === 'ENCUENTRO_FECHA' || f.tipo === 'ENCUENTRO_AUSENTES') {
+      if (f.eventoId) {
+        const [ev] = await this.ds.query(
+          `SELECT 1 FROM eventos WHERE id = $1 AND proceso_id = $2 AND tipo = 'ENCUENTRO_ONLINE'`, [f.eventoId, procesoId]);
+        if (!ev) throw new NotFoundException('La fecha del encuentro no existe.');
+      } else if (f.tipo === 'ENCUENTRO_FECHA') throw new BadRequestException('Indica la fecha del encuentro.');
+      // Los que ya avanzaron desde la etapa igual reciben el recordatorio de su fecha; los que quedaron fuera, no.
+      sql = `SELECT p.id FROM postulaciones p
+              WHERE p.proceso_id = $1 AND p.estado NOT IN ('NO_CONTINUA', 'DESISTIO')
+                AND ${f.eventoId ? 'p.encuentro_evento_id = $2' : 'p.encuentro_evento_id IS NOT NULL'}
+                ${f.tipo === 'ENCUENTRO_AUSENTES' ? 'AND p.asistio_encuentro = FALSE' : ''}`;
+      return (await this.ds.query(sql, f.eventoId ? [procesoId, f.eventoId] : [procesoId])).map((r: any) => r.id);
+    }
     if (f.tipo === 'EN_ETAPA' || f.tipo === 'FALTAN_REQUISITOS') {
       sql = `SELECT p.id FROM postulaciones p
               WHERE p.etapa_id = $1 AND p.estado NOT IN ('NO_CONTINUA', 'DESISTIO')`;
@@ -384,6 +415,51 @@ export class EnviosService {
     }
   }
 
+  /**
+   * Encuentro online:
+   *  - a cada estudiante, su fecha: {{fecha_encuentro}}, {{hora_encuentro}} y {{enlace_encuentro}};
+   *  - a cada liceo, {{faltan_encuentro}}: sus estudiantes de la etapa del encuentro que aún no eligen fecha.
+   *    Los liceos sin nadie pendiente quedan fuera del envío (se informa en la vista previa).
+   */
+  private async completarEncuentro(s: SolicitudEnvio, grupo: Grupo, destinatarios: Destinatario[], excluidos: Excluido[] | null, procesoId: string) {
+    const texto = s.asunto + s.cuerpo;
+    if (grupo === 'POSTULANTES' && /\{\{\s*(fecha|hora|enlace)_encuentro\s*\}\}/i.test(texto)) {
+      const ids = destinatarios.map((d) => d.postulacionId!).filter(Boolean);
+      const r = await this.ds.query(
+        `SELECT p.id, e.fecha, e.enlace FROM postulaciones p JOIN eventos e ON e.id = p.encuentro_evento_id WHERE p.id = ANY($1::uuid[])`, [ids]);
+      const mapa = new Map<string, { fecha: Date; enlace: string | null }>(r.map((x: any) => [x.id, { fecha: new Date(x.fecha), enlace: x.enlace }]));
+      for (const d of destinatarios) {
+        const e = mapa.get(d.postulacionId!);
+        d.fechaEncuentro = e ? diaLargo(e.fecha) : '(aún no tienes fecha asignada)';
+        d.horaEncuentro = e ? horaCorta(e.fecha) : '';
+        d.enlaceEncuentro = e?.enlace ?? '';
+      }
+    }
+    if (grupo !== 'POSTULANTES' && grupo !== 'DIRECTIVOS' && /\{\{\s*faltan_encuentro\s*\}\}/i.test(texto)) {
+      const r = await this.ds.query(
+        `SELECT p.liceo_id, pe.nombres, pe.apellido_paterno, pe.apellido_materno
+           FROM postulaciones p JOIN personas pe ON pe.id = p.persona_id JOIN etapas et ON et.id = p.etapa_id
+          WHERE p.proceso_id = $1 AND et.clave = 'ENCUENTRO' AND p.encuentro_evento_id IS NULL
+            AND p.estado NOT IN ('NO_CONTINUA', 'DESISTIO') AND p.liceo_id = ANY($2::uuid[])
+          ORDER BY pe.apellido_paterno, pe.apellido_materno, pe.nombres`,
+        [procesoId, destinatarios.map((d) => d.liceoId!).filter(Boolean)]);
+      const porLiceo = new Map<string, string[]>();
+      for (const x of r) {
+        if (!porLiceo.has(x.liceo_id)) porLiceo.set(x.liceo_id, []);
+        porLiceo.get(x.liceo_id)!.push(`• ${[x.nombres, x.apellido_paterno, x.apellido_materno].filter(Boolean).join(' ')}`);
+      }
+      for (let i = destinatarios.length - 1; i >= 0; i--) {
+        const d = destinatarios[i];
+        const lista = porLiceo.get(d.liceoId!);
+        if (lista?.length) d.faltanEncuentro = lista.join('\n');
+        else {
+          destinatarios.splice(i, 1);
+          excluidos?.push({ clave: d.clave, nombre: d.nombre, liceo: d.liceo, motivo: 'Todos sus estudiantes ya eligieron fecha del encuentro' });
+        }
+      }
+    }
+  }
+
   private async valoresComunes(usuarioId: string) {
     const p = await this.proceso.obtener();
     const [u] = await this.ds.query(`SELECT email, nombre_completo, firma FROM usuarios WHERE id = $1`, [usuarioId]);
@@ -396,6 +472,8 @@ export class EnviosService {
       estudiantes: d.estudiantes ?? '', lista_estudiantes: d.listaEstudiantes ?? '', documentos_pendientes: d.pendientes ?? '',
       estimado: saludo(d.genero),
       horarios: d.horarios ?? '', fecha_entrevista: d.fechaEntrevista ?? '', hora_entrevista: d.horaEntrevista ?? '',
+      fecha_encuentro: d.fechaEncuentro ?? '', hora_encuentro: d.horaEncuentro ?? '', enlace_encuentro: d.enlaceEncuentro ?? '',
+      faltan_encuentro: d.faltanEncuentro ?? '',
     };
     // A contrapartes, directores y directivos con género indicado: «Estimado/a» → «Estimada» / «Estimado».
     // A los estudiantes (postulacionId) no se les cambia.
@@ -413,6 +491,7 @@ export class EnviosService {
     await this.completarEstudiantes(s, grupo, destinatarios, proceso.id);
     await this.completarPendientes(s, grupo, destinatarios);
     await this.completarEntrevista(s, destinatarios, proceso.id);
+    await this.completarEncuentro(s, grupo, destinatarios, excluidos, proceso.id);
     const advertencias: string[] = [];
     const desconocidas = variablesDesconocidas(`${s.asunto} ${s.cuerpo}`);
     if (desconocidas.length) {
@@ -423,6 +502,12 @@ export class EnviosService {
     }
     if (grupo !== 'POSTULANTES' && /\{\{\s*(codigo|curso)\s*\}\}/i.test(s.cuerpo + s.asunto)) {
       advertencias.push('{{codigo}} y {{curso}} solo tienen valor en correos a estudiantes.');
+    }
+    if (grupo !== 'POSTULANTES' && /\{\{\s*(fecha|hora|enlace)_encuentro\s*\}\}/i.test(s.cuerpo + s.asunto)) {
+      advertencias.push('{{fecha_encuentro}}, {{hora_encuentro}} y {{enlace_encuentro}} solo tienen valor en correos a estudiantes.');
+    }
+    if (grupo === 'POSTULANTES' && /\{\{\s*faltan_encuentro\s*\}\}/i.test(s.cuerpo + s.asunto)) {
+      advertencias.push('{{faltan_encuentro}} solo tiene valor en correos a liceos.');
     }
     if (grupo === 'POSTULANTES' && /\{\{\s*(lista_)?estudiantes\s*\}\}/i.test(s.cuerpo + s.asunto)) {
       advertencias.push('{{estudiantes}} y {{lista_estudiantes}} solo tienen valor en correos a liceos.');
@@ -446,6 +531,8 @@ export class EnviosService {
     await this.completarEstudiantes(s, grupo, destinatarios, proceso.id);
     await this.completarPendientes(s, grupo, destinatarios);
     await this.completarEntrevista(s, destinatarios, proceso.id);
+    await this.completarEncuentro(s, grupo, destinatarios, null, proceso.id);
+    if (!destinatarios.length) throw new BadRequestException('Todos los liceos elegidos ya tienen a sus estudiantes con fecha del encuentro.');
     // Entrevistas: a quiénes corresponde este correo (al colegio: los agendados; al estudiante: cada destinatario).
     const alcance = s.entrevista && !s.envioOrigenId ? (await this.objetivoEntrevista(s, proceso.id)).incluidos : [];
     const alcanzados = s.entrevista?.paso === 'ESTUDIANTE'

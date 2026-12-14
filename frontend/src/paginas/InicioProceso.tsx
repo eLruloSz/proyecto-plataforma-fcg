@@ -6,6 +6,7 @@ import { useSesion } from '../sesion';
 import { Caja, Cargando, ErrorCarga, Etiqueta, Modal, SelectorGenero, useAviso, Vacio } from '../ui';
 import { DetalleGeneracion, ListaGeneraciones } from './Generaciones';
 import { useProceso } from '../Layout';
+import { numeroEtapa } from '../etapa';
 
 /** Estado del proceso anual: si hay uno activo, uno en preparación o ninguno. */
 export function useInicio(habilitado = true) {
@@ -130,7 +131,7 @@ function ProcesoEnCurso({ activo }: { activo: NonNullable<InicioProceso['activo'
         <h1 className="text-2xl font-bold text-gray-900">{activo.nombre}</h1>
         {actual && (
           <p className="text-sm text-gray-700">
-            Etapa {actual.orden} de {etapas.length}: <strong>{actual.nombre}</strong>
+            {numeroEtapa(etapas, actual).etiqueta} de {numeroEtapa(etapas, actual).total}: <strong>{actual.nombre}</strong>
             {terminadas > 0 && <span className="text-gray-500"> · {terminadas} {terminadas === 1 ? 'etapa terminada' : 'etapas terminadas'}</span>}
           </p>
         )}

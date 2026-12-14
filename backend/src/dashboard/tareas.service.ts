@@ -104,7 +104,8 @@ export class TareasService {
       );
     }
 
-    if (tipo === 'ENTREVISTA') {
+    // La selección de becarios (ENTREVISTA_COMITE) ya no agenda entrevistas: solo decide.
+    if (tipo === 'ENTREVISTA' && etapa.clave !== 'ENTREVISTA_COMITE') {
       const sinFecha = base.filter((x: any) => !x.entrevista_fecha || x.entrevista_estado === 'CANCELADA').length;
       const realizadas = base.filter((x: any) => x.entrevista_realizada).length;
       const calendario = `/entrevistas/${etapa.id}`;

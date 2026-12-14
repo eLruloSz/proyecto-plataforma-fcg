@@ -3,10 +3,11 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, CargaRanking, Encuentro, Invitado, TareasEtapa, VistaAvance } from '../api';
 import { useProceso } from '../Layout';
-import { etiquetaEntrevista, tipoEtapa, useEtapa } from '../etapa';
+import { etiquetaEntrevista, numeroEtapa, tipoEtapa, useEtapa } from '../etapa';
 import { TerminarEtapa } from './TerminarEtapa';
 import { FechasEncuentro, fechaEncuentro, InscribirEnBloque, RegistrarAsistencia, useEncuentros } from './Encuentro';
 import { ImportarContactos } from './ImportarContactos';
+import { AsistenciaTeams, ImportarInscripciones } from './ImportarEncuentro';
 import { Caja, Cargando, DesplazamientoDoble, ErrorCarga, Etiqueta, fecha, Icono, Modal, nota, useAviso, Vacio } from '../ui';
 import { ConfigurarEtapas } from './ConfigurarEtapas';
 import { useSesion } from '../sesion';
@@ -103,14 +104,6 @@ export function Avance() {
     queryKey: ['avance', etapaId], enabled: !!etapaId,
     queryFn: () => api.get<VistaAvance>(`/avance/${etapaId}`),
   });
-  // En la etapa en curso se revisa si en la etapa anterior quedó gente sin avisar de su resultado
-  // (por ejemplo, si se terminó la etapa antes de mandar los correos).
-  const anteriorId = v && proceso && v.etapa.id === actual?.id
-    ? proceso.etapas.find((x) => x.orden === v.etapa.orden - 1)?.id : undefined;
-  const { data: vAnterior } = useQuery({
-    queryKey: ['avance', anteriorId], enabled: !!anteriorId,
-    queryFn: () => api.get<VistaAvance>(`/avance/${anteriorId}`),
-  });
   // Tareas de la etapa: de aquí sale el aviso del resultado a los liceos (etapas 3, 4 y 5).
   const { data: tareasEtapa } = useQuery({
     queryKey: ['tareas', etapaId], enabled: !!etapaId,
@@ -137,6 +130,8 @@ export function Avance() {
   const [asistenciaDe, setAsistenciaDe] = useState<Encuentro | null>(null);
   const [inscribiendo, setInscribiendo] = useState(false);
   const [importando, setImportando] = useState(false);
+  const [subiendoHorarios, setSubiendoHorarios] = useState(false);
+  const [teamsDe, setTeamsDe] = useState<Encuentro | null>(null);
   // Preselección N°1: ficha de postulación y ranking.
   const esPre = v?.etapa.clave === 'PRESELECCION';
   const esEntrevista = ['ENTREVISTA', 'ENTREVISTA_COMITE'].includes(v?.etapa.clave ?? '');
@@ -147,7 +142,7 @@ export function Avance() {
   const [verDetalle, setVerDetalle] = useState(false);
   const detalleRanking = esPre || verDetalle;
   const { data: encuentros } = useEncuentros();
-  const { data: ranking } = useQuery({ queryKey: ['ranking'], queryFn: () => api.get<CargaRanking>('/ranking'), enabled: esPre });
+  const { data: ranking } = useQuery({ queryKey: ['ranking'], queryFn: () => api.get<CargaRanking>('/ranking'), enabled: conRanking });
   // La importación del Excel del formulario necesita la lista de invitados.
   const { data: invitados } = useQuery({ queryKey: ['invitados'], queryFn: () => api.get<Invitado[]>('/invitados'), enabled: importando });
 
@@ -251,7 +246,8 @@ export function Avance() {
   const marcadosPasa = v.estudiantes.filter((f) => f.en_esta_etapa && !f.confirmado && f.resultado === 'PASA');
   const marcadosNo = v.estudiantes.filter((f) => f.en_esta_etapa && !f.confirmado && f.resultado === 'NO_PASA');
   const totalPasan = r.marcados_pasa + r.confirmados_pasa;
-  const muestraAcepta = primera || esEncuentro;
+  // "Aceptó postular" solo en la etapa 1: a la etapa 2 llegan únicamente los que aceptaron.
+  const muestraAcepta = primera;
   // Visor del encuentro: cuántos asistieron (de los que están o pasaron por esta etapa).
   const enc = esEncuentro ? {
     sinFecha: v.estudiantes.filter((f) => f.en_esta_etapa && !f.encuentro_evento_id).length,
@@ -282,17 +278,16 @@ export function Avance() {
   const listaParaTerminar = enCurso && marcadas === 0 && sinAvisar === 0 && !liceosPendientes && r.pendientes_de_decidir === 0;
   const pasoActivo = marcadas > 0 ? 3 : sinAvisar > 0 || liceosPendientes || listaParaTerminar ? 4 : r.pendientes_de_decidir > 0 ? 1 : 0;
   const avisarLiceos = () => avisoLiceos?.accion && navegar(avisoLiceos.accion.ruta);
-  const ra = vAnterior?.resumen;
 
   return (
     <div className="max-w-full space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">Etapa {e.orden} de {proceso.etapas.length}</p>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-gray-400">{numeroEtapa(proceso.etapas, e).etiqueta} de {numeroEtapa(proceso.etapas, e).total}</p>
           <h1 className="titulo">{TITULOS[tipoEtapa(e)] ?? e.nombre}{TITULOS[tipoEtapa(e)] ? <span className="font-normal text-gray-500"> · {e.nombre}</span> : null}</h1>
           <p className="text-sm text-gray-500">{AYUDA[tipoEtapa(e)]} Nada cambia hasta que confirmas.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <BotonExcel etapaId={e.id} nombre={`Etapa ${e.orden} - ${e.nombre}.xlsx`} />
           <button className="btn-secundario" onClick={() => setConfigEtapas(true)}>Configurar etapas</button>
         </div>
@@ -300,49 +295,12 @@ export function Avance() {
 
       {esEncuentro && (
         <>
-          <FechasEncuentro seleccionada={fechaFiltro} onSeleccionar={setFechaFiltro} onAsistencia={setAsistenciaDe} />
-          {enc && (
-            <div className="flex flex-wrap gap-2 text-sm">
-              {([
-                ['si', enc.asistieron, 'asistieron', 'text-green-700'],
-                ['no', enc.noAsistieron, 'no asistieron', 'text-red-700'],
-                ['sin-registrar', enc.sinRegistrar, 'inscritos sin asistencia registrada', 'text-yellow-700'],
-              ] as const).map(([k, n, t, c]) => (
-                <button key={k} onClick={() => setAsistenciaFiltro(asistenciaFiltro === k ? '' : k)} aria-pressed={asistenciaFiltro === k}
-                  className={`tarjeta px-3 py-2 text-left hover:bg-gray-50 ${asistenciaFiltro === k ? 'ring-1 ring-gray-900' : ''}`}>
-                  <strong className={`text-lg ${c}`}>{n}</strong> <span className="text-xs text-gray-500">{t}</span>
-                </button>
-              ))}
-              <button onClick={() => setFechaFiltro(fechaFiltro === 'sin' ? '' : 'sin')} aria-pressed={fechaFiltro === 'sin'}
-                className={`tarjeta px-3 py-2 text-left hover:bg-gray-50 ${fechaFiltro === 'sin' ? 'ring-1 ring-gray-900' : ''}`}>
-                <strong className="text-lg">{enc.sinFecha}</strong> <span className="text-xs text-gray-500">sin fecha asignada</span>
-              </button>
-            </div>
-          )}
+          <FechasEncuentro seleccionada={fechaFiltro} onSeleccionar={setFechaFiltro} onAsistencia={setAsistenciaDe} onTeams={setTeamsDe} etapaId={e.id} />
+          {/* Los contadores de asistencia y el detalle por colegio están en «Tareas y estadísticas de esta etapa». */}
         </>
       )}
 
-      {anteriorId && ra && ra.sin_avisar_pasa + ra.sin_avisar_no_pasa > 0 && (
-        <Caja tono="amarillo" titulo={`Falta avisar el resultado de la etapa anterior (${vAnterior!.etapa.nombre})`}>
-          <p>Hay estudiantes con su resultado confirmado a los que todavía no se les ha enviado el correo.</p>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {ra.sin_avisar_pasa > 0 && <button className="btn-secundario btn-chico" onClick={() => avisarA('PASA', true, anteriorId)}>Avisar a los que avanzaron ({ra.sin_avisar_pasa})</button>}
-            {ra.sin_avisar_no_pasa > 0 && <button className="btn-secundario btn-chico" onClick={() => avisarA('NO_PASA', true, anteriorId)}>Avisar a los que no avanzaron ({ra.sin_avisar_no_pasa})</button>}
-          </div>
-        </Caja>
-      )}
-
-      {/* Resumen */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        <div className="tarjeta p-3"><div className="text-xl font-bold">{r.pendientes_de_decidir}</div><div className="text-xs text-gray-500">sin decidir</div></div>
-        <div className="tarjeta p-3"><div className="text-xl font-bold text-green-700">{r.marcados_pasa}</div><div className="text-xs text-gray-500">marcados “avanza”</div></div>
-        <div className="tarjeta p-3"><div className="text-xl font-bold text-red-700">{r.marcados_no_pasa}</div><div className="text-xs text-gray-500">marcados “no avanza”</div></div>
-        <div className="tarjeta p-3"><div className="text-xl font-bold">{r.confirmados_pasa + r.confirmados_no_pasa}</div><div className="text-xs text-gray-500">ya confirmados</div></div>
-        <div className="tarjeta p-3">
-          <div className={`text-xl font-bold ${e.cupo && totalPasan > e.cupo ? 'text-red-700' : ''}`}>{totalPasan}{e.cupo ? <span className="text-sm font-normal text-gray-400"> / {e.cupo}</span> : ''}</div>
-          <div className="text-xs text-gray-500">{e.cupo ? 'avanzan / cupo' : 'avanzan (sin cupo)'}</div>
-        </div>
-      </div>
+      {/* Las cifras de la etapa y el aviso de la etapa anterior sin avisar están en «Tareas y estadísticas de esta etapa». */}
 
       {e.cupo !== null && totalPasan > e.cupo && <Caja tono="rojo">Hay {totalPasan} estudiantes que avanzan y el cupo de esta etapa es {e.cupo}.</Caja>}
 
@@ -356,6 +314,14 @@ export function Avance() {
         {esEncuentro && (
           <button className="btn-secundario" disabled={!encuentros?.length} onClick={() => setInscribiendo(true)}
             title={encuentros?.length ? 'Asignar una fecha a varios estudiantes de una vez' : 'Primero agrega fechas'}>Inscribir en una fecha</button>
+        )}
+        {esEncuentro && (
+          <button className="btn-excel" onClick={() => setSubiendoHorarios(true)}
+            title="Excel de Microsoft Forms donde cada estudiante elige su horario: los inscribe en su fecha"><Icono tipo="carpeta" /> Subir horarios del formulario (Excel)</button>
+        )}
+        {esEncuentro && enc && enc.sinFecha > 0 && (
+          <button className="btn-secundario" onClick={() => avisarA('ENCUENTRO_SIN_FECHA', false)}
+            title="Correo a los estudiantes de la etapa que aún no eligen fecha">Recordar a los sin fecha ({enc.sinFecha})</button>
         )}
         {esPre && (
           <>
@@ -510,7 +476,7 @@ export function Avance() {
               {/* Orden en el tiempo: aceptó postular (etapa 1) → fecha del encuentro → asistió (etapa 2). */}
               {muestraAcepta && <th>Aceptó postular</th>}
               {esPre && <th title="Datos del hogar según la cartola RSH">RSH y hogar</th>}
-              {conRanking && <EncabezadosRanking detalle={detalleRanking} />}
+              {conRanking && <EncabezadosRanking detalle={detalleRanking} maximos={ranking?.carga?.maximos} />}
               {esEntrevista && <th>Entrevista</th>}
               {esEncuentro && <><th className="min-w-[170px]">Fecha del encuentro</th><th>Asistió</th></>}
               {requisitos.map((q) => (
@@ -689,6 +655,8 @@ export function Avance() {
       {asistenciaDe && <RegistrarAsistencia encuentro={asistenciaDe} estudiantes={v.estudiantes} onCerrar={() => setAsistenciaDe(null)} />}
       {inscribiendo && encuentros && <InscribirEnBloque estudiantes={v.estudiantes} encuentros={encuentros} onCerrar={() => setInscribiendo(false)} />}
       {importando && invitados && <ImportarContactos invitados={invitados} onCerrar={() => setImportando(false)} />}
+      {subiendoHorarios && <ImportarInscripciones estudiantes={v.estudiantes} etapaId={e.id} onCerrar={() => setSubiendoHorarios(false)} />}
+      {teamsDe && <AsistenciaTeams encuentro={teamsDe} estudiantes={v.estudiantes} onCerrar={() => setTeamsDe(null)} />}
       {viendoRequisitos && <Requisitos vista={v} onCerrar={() => setViendoRequisitos(false)} />}
       {configEtapas && <ConfigurarEtapas onCerrar={() => setConfigEtapas(false)} />}
       {terminando && <TerminarEtapa etapaId={e.id} mensaje={terminando.mensaje} onCerrar={() => setTerminando(null)} />}
@@ -770,5 +738,59 @@ function BotonExcel({ etapaId, nombre }: { etapaId: string; nombre: string }) {
       title="Excel con los estudiantes de esta etapa y los datos hasta aquí, más el Listado Final de Invitados">
       {bajando ? 'Preparando…' : <><Icono tipo="bajar" /> Exportar a Excel</>}
     </button>
+  );
+}
+
+/**
+ * Encuentro online por colegio: cuántos están en la etapa, cuántos ya tienen fecha y cuántos
+ * se conectaron. Desde aquí se le escribe a la contraparte con la lista de los que faltan.
+ */
+export function EncuentroPorColegio({ estudiantes }: { estudiantes: Fila[] }) {
+  const filas = useMemo(() => {
+    const m = new Map<string, { id: string; nombre: string; total: number; conFecha: number; asistieron: number; noAsistieron: number }>();
+    for (const f of estudiantes) {
+      if (!f.en_esta_etapa && !f.confirmado) continue;
+      if (f.confirmado && f.resultado === 'NO_PASA' && f.asistio_encuentro === null) continue;
+      const x = m.get(f.liceo_id) ?? { id: f.liceo_id, nombre: `${f.liceo_codigo}. ${f.liceo}`, total: 0, conFecha: 0, asistieron: 0, noAsistieron: 0 };
+      x.total++;
+      if (f.encuentro_evento_id) x.conFecha++;
+      if (f.asistio_encuentro === true) x.asistieron++;
+      if (f.asistio_encuentro === false) x.noAsistieron++;
+      m.set(f.liceo_id, x);
+    }
+    return [...m.values()].sort((a, b) => (b.total - b.conFecha) - (a.total - a.conFecha) || a.nombre.localeCompare(b.nombre, 'es'));
+  }, [estudiantes]);
+  if (!filas.length) return null;
+  const faltan = filas.filter((x) => x.conFecha < x.total).length;
+  return (
+    <details className="tarjeta">
+      <summary className="cursor-pointer px-4 py-2 text-sm text-gray-700">
+        <strong>Por colegio</strong>
+        <span className="ml-2 text-xs text-gray-500">{faltan ? `${faltan} colegios con estudiantes sin fecha` : 'todos los colegios tienen a sus estudiantes con fecha'}</span>
+      </summary>
+      <div className="max-h-[40vh] overflow-auto border-t border-gray-100">
+        <table className="tabla">
+          <thead><tr><th>Colegio</th><th className="text-right">Estudiantes</th><th className="text-right">Con fecha</th><th className="text-right">Sin fecha</th><th className="text-right">Asistieron</th><th className="text-right">No asistieron</th><th /></tr></thead>
+          <tbody>
+            {filas.map((x) => (
+              <tr key={x.id}>
+                <td>{x.nombre}</td>
+                <td className="text-right tabular-nums">{x.total}</td>
+                <td className="text-right tabular-nums">{x.conFecha}</td>
+                <td className={`text-right tabular-nums ${x.total - x.conFecha ? 'font-semibold text-yellow-700' : 'text-gray-400'}`}>{x.total - x.conFecha}</td>
+                <td className="text-right tabular-nums text-green-700">{x.asistieron || ''}</td>
+                <td className="text-right tabular-nums text-red-700">{x.noAsistieron || ''}</td>
+                <td className="text-right">
+                  {x.conFecha < x.total && (
+                    <Link className="text-xs text-gray-600 underline hover:text-gray-900" title="Correo a la contraparte con los estudiantes que aún no eligen fecha"
+                      to={`/comunicacion?proposito=ENCUENTRO_ONLINE&liceo=${x.id}`}>Escribir a la contraparte</Link>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }

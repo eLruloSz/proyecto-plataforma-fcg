@@ -138,17 +138,17 @@ export class PreseleccionService {
 
   /** Guarda el ranking (reemplaza al anterior). Solo se guardan las filas que calzan con un invitado. */
   async confirmar(file: Express.Multer.File, hoja: string | undefined, usuarioId: string) {
-    const { procesoId, filas, advertencias, hoja: hojaUsada } = await this.leer(file, hoja);
+    const { procesoId, filas, advertencias, hoja: hojaUsada, maximos } = await this.leer(file, hoja);
     const validas = filas.filter((f) => f.postulacion);
     if (!validas.length) throw new BadRequestException('Ninguna fila del Excel calza con un invitado (revisa la columna "Id.").');
     const avisos = [...advertencias, ...filas.flatMap((f) => f.avisos)];
     await this.ds.transaction(async (em) => {
       await em.query(`DELETE FROM cargas WHERE proceso_id = $1 AND tipo = 'RANKING'`, [procesoId]);
       const [c] = await em.query(
-        `INSERT INTO cargas (proceso_id, tipo, nombre_archivo, filas_ok, advertencias, cargado_por)
-         VALUES ($1, 'RANKING', $2, $3, $4, $5) RETURNING id`,
+        `INSERT INTO cargas (proceso_id, tipo, nombre_archivo, filas_ok, advertencias, cargado_por, maximos)
+         VALUES ($1, 'RANKING', $2, $3, $4, $5, $6) RETURNING id`,
         [procesoId, `${file.originalname}${hojaUsada ? ` (${hojaUsada})` : ''}`.slice(0, 255), validas.length,
-          JSON.stringify(avisos.map((mensaje) => ({ mensaje }))), usuarioId]);
+          JSON.stringify(avisos.map((mensaje) => ({ mensaje }))), usuarioId, maximos ? JSON.stringify(maximos) : null]);
       for (const f of validas) {
         const { postulacion, avisos: _a, ...datos } = f;
         await em.query(
@@ -165,7 +165,7 @@ export class PreseleccionService {
 
   async estado() {
     const [c] = await this.ds.query(
-      `SELECT id, nombre_archivo, cargado_en, filas_ok, advertencias FROM cargas WHERE proceso_id = $1 AND tipo = 'RANKING'`,
+      `SELECT id, nombre_archivo, cargado_en, filas_ok, advertencias, maximos FROM cargas WHERE proceso_id = $1 AND tipo = 'RANKING'`,
       [await this.proceso.id()]);
     return { carga: c ?? null };
   }

@@ -49,6 +49,25 @@ export function agruparEtapas(etapas: Etapa[]): GrupoEtapas[] {
   }));
 }
 
+/**
+ * Número de etapa tal como lo ve la fundación: las rondas de una misma etapa cuentan como una sola.
+ * Con rondas: Preselección N°2 · Ronda 2 → etapa 4, ronda 2 (sus ítems de menú son 4.2.1, 4.2.2…);
+ * la Selección de becarios, que en la base es la 6.ª, se ve como la etapa 5.
+ */
+export function numeroEtapa(etapas: Pick<Etapa, 'id' | 'orden' | 'clave' | 'ronda' | 'nombre' | 'estado'>[] | undefined, e: Pick<Etapa, 'id' | 'orden' | 'ronda'>) {
+  const grupos = etapas?.length ? agruparEtapas(etapas as Etapa[]) : [];
+  const i = grupos.findIndex((g) => g.etapas.some((x) => x.id === e.id));
+  const n = i >= 0 ? i + 1 : e.orden;
+  const ronda = i >= 0 && grupos[i].etapas.length > 1 ? e.ronda : null;
+  return {
+    n, ronda, total: grupos.length || (etapas?.length ?? 0),
+    /** "4" o "4.2" (prefijo de los ítems del menú). */
+    prefijo: ronda ? `${n}.${ronda}` : `${n}`,
+    /** "Etapa 4" o "Etapa 4 · Ronda 2". */
+    etiqueta: ronda ? `Etapa ${n} · Ronda ${ronda}` : `Etapa ${n}`,
+  };
+}
+
 export interface ItemMenu { a: string; texto: string; /** Solo lo ve el equipo (no las cuentas de solo lectura). */ soloEquipo?: boolean }
 
 /**
@@ -73,9 +92,10 @@ export function menuDeEtapa(e: Etapa): ItemMenu[] {
       ];
     case 'ENTREVISTA':
       return [
-        { a: `/entrevistas/${e.id}`, texto: 'Calendario de entrevistas' },
-        // La última etapa suma la pantalla donde la dirección revisa a los finalistas y decide la beca.
-        ...(e.clave === 'ENTREVISTA_COMITE' ? [{ a: `/seleccion/${e.id}`, texto: 'Selección final' }] : []),
+        // La selección de becarios ya no agenda entrevistas: solo la pantalla de selección y los resultados.
+        ...(e.clave === 'ENTREVISTA_COMITE'
+          ? [{ a: `/seleccion/${e.id}`, texto: 'Selección final' }]
+          : [{ a: `/entrevistas/${e.id}`, texto: 'Calendario de entrevistas' }]),
         { a: avance, texto: 'Resultados' },
       ];
     default:
@@ -86,7 +106,7 @@ export function menuDeEtapa(e: Etapa): ItemMenu[] {
 /** Plantillas de correo que se usan en cada etapa (se sugieren primero al escribir). */
 export const PROPOSITOS_DE_ETAPA: Record<TipoEtapa, string[]> = {
   INVITACION: ['PRESENTACION', 'SOLICITUD_NOTAS', 'SOLICITUD_CONTACTOS', 'INVITACION_ESTUDIANTES', 'AGRADECIMIENTO'],
-  ENCUENTRO: ['OTRO', 'AVISO_RESULTADO'],
+  ENCUENTRO: ['ENCUENTRO_ONLINE', 'OTRO', 'AVISO_RESULTADO'],
   PRESELECCION: ['OTRO', 'AVISO_RESULTADO', 'INFORME_LICEO'],
   ENTREVISTA: ['SOLICITUD_ENTREVISTA', 'CONFIRMACION_ENTREVISTA', 'AVISO_RESULTADO', 'INFORME_DIRECTIVOS', 'INFORME_LICEO', 'OTRO'],
   GENERAL: ['AVISO_RESULTADO', 'OTRO'],

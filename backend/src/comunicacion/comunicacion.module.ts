@@ -11,7 +11,7 @@ import {
 import { Type } from 'class-transformer';
 import { timingSafeEqual } from 'crypto';
 import type { Response } from 'express';
-import { EnviosService } from './envios.service';
+import { EnviosService, TipoFiltroEtapa } from './envios.service';
 import { PlantillasService } from './plantillas.service';
 import { MailerService } from './mailer.service';
 import { VARIABLES } from './variables';
@@ -19,7 +19,7 @@ import { ArchivosService, TAMANO_MAXIMO } from '../common/archivos.service';
 import { LogoFirmaService } from '../common/logo-firma.service';
 import { Publico, Usuario, UsuarioSesion } from '../auth/public.decorator';
 
-const PROPOSITOS = ['PRESENTACION', 'SOLICITUD_NOTAS', 'SOLICITUD_CONTACTOS', 'INVITACION_ESTUDIANTES', 'AVISO_RESULTADO', 'AGRADECIMIENTO', 'INFORME_LICEO', 'INFORME_DIRECTIVOS', 'SOLICITUD_ENTREVISTA', 'CONFIRMACION_ENTREVISTA', 'OTRO'];
+const PROPOSITOS = ['PRESENTACION', 'SOLICITUD_NOTAS', 'SOLICITUD_CONTACTOS', 'INVITACION_ESTUDIANTES', 'AVISO_RESULTADO', 'AGRADECIMIENTO', 'INFORME_LICEO', 'INFORME_DIRECTIVOS', 'SOLICITUD_ENTREVISTA', 'CONFIRMACION_ENTREVISTA', 'ENCUENTRO_ONLINE', 'OTRO'];
 
 class PlantillaDto {
   @IsString() @MinLength(1) @MaxLength(200) nombre: string;
@@ -39,7 +39,10 @@ class EditarPlantillaDto {
 }
 class FiltroEtapaDto {
   @IsUUID() etapaId: string;
-  @IsIn(['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA', 'NO_PASA']) tipo: 'EN_ETAPA' | 'FALTAN_REQUISITOS' | 'PASA' | 'NO_PASA';
+  @IsIn(['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA', 'NO_PASA', 'ENCUENTRO_SIN_FECHA', 'ENCUENTRO_FECHA', 'ENCUENTRO_AUSENTES'])
+  tipo: TipoFiltroEtapa;
+  /** Fecha del encuentro online (ENCUENTRO_FECHA / ENCUENTRO_AUSENTES). */
+  @IsOptional() @IsUUID() eventoId?: string;
   @IsOptional() @IsBoolean() soloSinAviso?: boolean;
 }
 class EntrevistaEnvioDto {

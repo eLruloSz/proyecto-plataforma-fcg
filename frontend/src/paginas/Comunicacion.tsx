@@ -226,11 +226,20 @@ function Plantillas({ onUsar }: { onUsar: (id: string) => void }) {
  * /comunicacion?proposito=X     → redactar con la primera plantilla de ese tipo (con &liceo=ID, a ese liceo)
  * /comunicacion?nuevo=1&etapa=ID&tipo=PASA|NO_PASA|EN_ETAPA|FALTAN_REQUISITOS[&soloSinAviso=1]
  *                               → correo a estudiantes según su situación en una etapa
+ * /comunicacion?nuevo=1&etapa=ID&tipo=ENCUENTRO_SIN_FECHA|ENCUENTRO_FECHA|ENCUENTRO_AUSENTES[&evento=ID]
+ *                               → encuentro online: sin fecha / inscritos en una fecha / no se conectaron
+ * /comunicacion?proposito=ENCUENTRO_ONLINE&liceo=ID
+ *                               → a la contraparte de un liceo, con sus estudiantes sin fecha del encuentro
  * /comunicacion?proposito=SOLICITUD_ENTREVISTA|CONFIRMACION_ENTREVISTA&liceo=ID&entrevista=ETAPA_ID&paso=COLEGIO|ESTUDIANTE
  *                               → correo del calendario de entrevistas (de un colegio a la vez)
  * &volver=/ruta                 → al enviar (o cancelar) se vuelve a esa pantalla en vez del detalle del envío
  */
-const TIPOS_FILTRO: TipoFiltroEtapa[] = ['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA', 'NO_PASA'];
+const TIPOS_FILTRO: TipoFiltroEtapa[] = ['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA', 'NO_PASA', 'ENCUENTRO_SIN_FECHA', 'ENCUENTRO_FECHA', 'ENCUENTRO_AUSENTES'];
+
+/** Plantilla del encuentro online para cada caso (por el nombre con que la crea la migración 29). */
+const PLANTILLA_ENCUENTRO: Partial<Record<TipoFiltroEtapa, RegExp>> = {
+  ENCUENTRO_SIN_FECHA: /elige tu fecha/i, ENCUENTRO_FECHA: /tu fecha y enlace/i, ENCUENTRO_AUSENTES: /no alcanzaste/i,
+};
 
 /** Plantilla sugerida para cada caso (si existe). */
 /**
@@ -238,13 +247,18 @@ const TIPOS_FILTRO: TipoFiltroEtapa[] = ['EN_ETAPA', 'FALTAN_REQUISITOS', 'PASA'
  * etapa (etapaOrden); sin etapa conocida, primero las asociadas a alguna etapa
  * (las del proceso real) y después las genéricas.
  */
-function plantillaSugerida(plantillas: Plantilla[], proposito: string | null, tipo: TipoFiltroEtapa | undefined, etapaOrden?: number) {
+function plantillaSugerida(plantillas: Plantilla[], proposito: string | null, tipo: TipoFiltroEtapa | undefined, etapaOrden?: number, aLiceo = false) {
   const negativa = (p: Plantilla) => /no contin|no avanza|no pasa|no seleccion/i.test(p.nombre);
-  const candidatas = tipo === 'PASA' ? plantillas.filter((p) => p.proposito === 'AVISO_RESULTADO' && !negativa(p))
+  const deEncuentro = tipo && PLANTILLA_ENCUENTRO[tipo];
+  const candidatas = deEncuentro ? plantillas.filter((p) => p.proposito === 'ENCUENTRO_ONLINE' && deEncuentro.test(p.nombre))
+    : proposito === 'ENCUENTRO_ONLINE' && aLiceo ? plantillas.filter((p) => p.proposito === 'ENCUENTRO_ONLINE' && /\(contrapartes\)/i.test(p.nombre))
+    : tipo === 'PASA' ? plantillas.filter((p) => p.proposito === 'AVISO_RESULTADO' && !negativa(p))
     : tipo === 'NO_PASA' ? plantillas.filter((p) => p.proposito === 'AVISO_RESULTADO' && negativa(p))
     : tipo === 'FALTAN_REQUISITOS' ? plantillas.filter((p) => /documentos pendientes/i.test(p.nombre))
     : proposito ? plantillas.filter((p) => p.proposito === proposito)
     : [];
+  // Las del encuentro online se eligen por su nombre, sin importar en qué etapa quedaron.
+  if (deEncuentro) return candidatas[0];
   const prioridad = (p: Plantilla) => etapaOrden !== undefined
     ? (p.etapa_orden === etapaOrden ? 0 : p.etapa_orden === null ? 1 : 2)
     : (p.etapa_orden !== null ? 0 : 1);
@@ -292,7 +306,7 @@ export function Comunicacion() {
     const liceo = params.get('liceo');
     const tipo = params.get('tipo') as TipoFiltroEtapa | null;
     const filtroEtapa: FiltroEtapa | undefined = params.get('etapa') && tipo && TIPOS_FILTRO.includes(tipo)
-      ? { etapaId: params.get('etapa')!, tipo, ...(params.get('soloSinAviso') ? { soloSinAviso: true } : {}) }
+      ? { etapaId: params.get('etapa')!, tipo, ...(params.get('soloSinAviso') ? { soloSinAviso: true } : {}), ...(params.get('evento') ? { eventoId: params.get('evento')! } : {}) }
       : undefined;
     const paso = params.get('paso');
     const entrevista = params.get('entrevista') && (paso === 'COLEGIO' || paso === 'ESTUDIANTE')
@@ -303,7 +317,7 @@ export function Comunicacion() {
     const etapaOrden = filtroEtapa ? proceso?.etapas.find((e) => e.id === filtroEtapa.etapaId)?.orden : undefined;
     const plantilla = params.get('plantilla')
       ? plantillas?.find((p) => p.id === params.get('plantilla'))
-      : sugerir ? plantillaSugerida(plantillas ?? [], params.get('proposito'), filtroEtapa?.tipo, etapaOrden) : undefined;
+      : sugerir ? plantillaSugerida(plantillas ?? [], params.get('proposito'), filtroEtapa?.tipo, etapaOrden, !!liceo) : undefined;
     // Archivo que viene de otra pantalla (por ejemplo, el Excel de la selección final): va adjunto al correo.
     const adjuntoExterno = params.get('adjunto')
       ? [{ id: params.get('adjunto')!, nombre_original: params.get('adjuntoNombre') ?? 'Archivo adjunto', tamano_bytes: 0 }] : [];

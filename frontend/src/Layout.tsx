@@ -5,7 +5,7 @@ import { api, Etapa, Proceso } from './api';
 import { useSesion } from './sesion';
 import { Modal, useAviso } from './ui';
 import { PanelTareasFijo, ProveedorPanelTareas, useEstadoPanelTareas } from './paginas/TareasEtapa';
-import { agruparEtapas, EtapaCtx, menuDeEtapa, useEtapa } from './etapa';
+import { agruparEtapas, EtapaCtx, menuDeEtapa, numeroEtapa, useEtapa } from './etapa';
 
 export function useProceso() {
   return useQuery({ queryKey: ['proceso'], queryFn: () => api.get<Proceso>('/proceso') });
@@ -98,6 +98,8 @@ function BarraEtapas() {
 /** Aviso mientras se consulta una etapa que no es la que está en curso. */
 function AvisoConsulta() {
   const { actual, vista, consultando, verEtapa } = useEtapa();
+  const { data: procesoActual } = useProceso();
+  const num = (e: Etapa) => numeroEtapa(procesoActual?.etapas, e).prefijo;
   const qc = useQueryClient();
   const avisar = useAviso();
   const navegar = useNavigate();
@@ -118,7 +120,7 @@ function AvisoConsulta() {
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-amber-200 bg-amber-50 px-6 py-2 text-sm text-amber-900">
       <span>
-        Estás viendo la etapa <strong>{vista.orden}. {vista.nombre}</strong> ({terminada ? 'terminada' : 'aún no comienza'}).
+        Estás viendo la etapa <strong>{num(vista)}. {vista.nombre}</strong> ({terminada ? 'terminada' : 'aún no comienza'}).
         {terminada && ' Puedes consultar y corregir datos.'}
       </span>
       <div className="ml-auto flex gap-2">
@@ -126,14 +128,14 @@ function AvisoConsulta() {
           <button className="text-xs text-amber-800 underline hover:text-amber-950" onClick={() => setReactivando(true)}>Volver a activar esta etapa…</button>
         )}
         <button className="btn-secundario btn-chico" onClick={() => { verEtapa(null); navegar('/'); }}>
-          Volver a la etapa en curso ({actual.orden}. {actual.nombre})
+          Volver a la etapa en curso ({num(actual)}. {actual.nombre})
         </button>
       </div>
       {reactivando && (
         <Modal titulo="Volver a activar una etapa terminada" onCerrar={() => setReactivando(false)} ancho="max-w-md"
           pie={<>
             <button className="btn-secundario" onClick={() => setReactivando(false)}>Cancelar</button>
-            <button className="btn-peligro" disabled={reactivar.isPending} onClick={() => reactivar.mutate(vista.id)}>Activar etapa {vista.orden}</button>
+            <button className="btn-peligro" disabled={reactivar.isPending} onClick={() => reactivar.mutate(vista.id)}>Activar etapa {num(vista)}</button>
           </>}>
           <p className="text-sm text-gray-700">
             El proceso vuelve a <strong>{vista.nombre}</strong> y las etapas siguientes quedan como pendientes. Úsalo solo si se
@@ -197,14 +199,14 @@ export function Layout() {
             {vista && (
               <div className="overflow-hidden rounded-md">
                 <div className="bg-[#ED7D31] px-3 py-1.5 text-[11px] font-bold uppercase tracking-wide text-white">
-                  Etapa {vista.orden} · {consultando ? 'consulta' : 'en curso'}
+                  {numeroEtapa(proceso?.etapas, vista).etiqueta} · {consultando ? 'consulta' : 'en curso'}
                 </div>
                 <div className="space-y-0.5 bg-[#FCE4D6] p-1.5">
                   <div className="px-2 pb-1 pt-0.5 text-xs leading-tight text-[#8A3B0C]">{vista.nombre}</div>
                   <NavLink to="/" end className={enlaceEtapa}>Tareas y estadísticas de esta etapa</NavLink>
                   {menuDeEtapa(vista).filter((m) => !(m.soloEquipo && soloLectura)).map((m, i) => (
                     <NavLink key={m.a} to={m.a} className={enlaceEtapa}>
-                      <span className="mr-1 tabular-nums text-[#C55A11]">{vista.orden}.{i + 1}</span> {m.texto}
+                      <span className="mr-1 tabular-nums text-[#C55A11]">{numeroEtapa(proceso?.etapas, vista).prefijo}.{i + 1}</span> {m.texto}
                     </NavLink>
                   ))}
                 </div>

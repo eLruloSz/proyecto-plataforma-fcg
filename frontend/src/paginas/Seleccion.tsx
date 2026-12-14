@@ -193,9 +193,15 @@ export function Seleccion() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="titulo">Selección final</h1>
-        <p className="text-sm text-gray-500">{v.etapa.nombre}: aquí se ve a cada finalista completo y se decide quién recibe la beca.</p>
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="titulo">Selección final</h1>
+          <p className="text-sm text-gray-500">{v.etapa.nombre}: aquí se ve a cada finalista completo y se decide quién recibe la beca.</p>
+        </div>
+        <button className="btn-excel shrink-0" disabled={bajandoExcel} onClick={bajarExcel}
+          title="Excel con lo importante de cada finalista: ranking, notas, RSH, apreciación, observaciones y decisión">
+          {bajandoExcel ? 'Preparando…' : <><Icono tipo="bajar" /> Exportar a Excel</>}
+        </button>
       </div>
 
       {/* Cupo y avance de la decisión */}
@@ -245,10 +251,6 @@ export function Seleccion() {
         </button>
         {marcadas.length > 0 && <button className="text-xs text-gray-500 underline hover:text-gray-800" onClick={() => setMarcadas([])}>quitar selección</button>}
         <div className="ml-auto flex flex-wrap gap-2">
-          <button className="btn-excel" disabled={bajandoExcel} onClick={bajarExcel}
-            title="Excel con lo importante de cada finalista: ranking, notas, RSH, apreciación, observaciones y decisión">
-            {bajandoExcel ? 'Preparando…' : <><Icono tipo="bajar" /> Exportar a Excel</>}
-          </button>
           {!soloLectura && (
             <button className="btn-secundario" disabled={prepararCorreo.isPending} onClick={() => prepararCorreo.mutate()}
               title="Abre Comunicación con el Excel adjunto y una plantilla para los directivos">
@@ -345,8 +347,13 @@ export function Seleccion() {
   );
 }
 
-/** Botones de decisión: se usan en la tabla, en la ficha y en el comparador. */
-function Decision({ f, soloLectura, ocupado, onMarcar }: { f: Finalista; soloLectura: boolean; ocupado: boolean; onMarcar: (d: Eleccion) => void }) {
+/**
+ * Botones de decisión: un solo control de tres partes (Seleccionar · En espera · No seleccionar).
+ * Se usan en la tabla, en la ficha y en el comparador. Volver a hacer clic en la opción marcada la quita.
+ */
+function Decision({ f, soloLectura, ocupado, onMarcar, ancho = false }: {
+  f: Finalista; soloLectura: boolean; ocupado: boolean; onMarcar: (d: Eleccion) => void; ancho?: boolean;
+}) {
   if (f.confirmado) return f.resultado === 'PASA' ? <Etiqueta tono="verde">Becario/a</Etiqueta> : <Etiqueta tono="rojo">No seleccionado/a</Etiqueta>;
   const actual: Eleccion = f.resultado ?? (f.en_espera ? 'ESPERA' : null);
   if (soloLectura) {
@@ -355,15 +362,21 @@ function Decision({ f, soloLectura, ocupado, onMarcar }: { f: Finalista; soloLec
       : actual === 'ESPERA' ? <Etiqueta tono="amarillo">En espera · N°{f.puesto_espera}</Etiqueta>
       : <span className="text-xs text-gray-400">sin decidir</span>;
   }
-  const boton = (d: 'PASA' | 'ESPERA' | 'NO_PASA', texto: string, activo: string, hover: string) => (
-    <button disabled={ocupado} aria-pressed={actual === d} onClick={() => onMarcar(actual === d ? null : d)}
-      className={`whitespace-nowrap rounded-md border px-2.5 py-1 text-xs ${actual === d ? activo : `border-gray-300 bg-white text-gray-700 ${hover}`}`}>{texto}</button>
-  );
+  const opciones: { d: 'PASA' | 'ESPERA' | 'NO_PASA'; icono: string; texto: string; activo: string; hover: string }[] = [
+    { d: 'PASA', icono: '✓', texto: 'Seleccionar', activo: 'bg-green-600 text-white', hover: 'hover:bg-green-50 hover:text-green-800' },
+    { d: 'ESPERA', icono: '⏸', texto: actual === 'ESPERA' && f.puesto_espera ? `En espera · N°${f.puesto_espera}` : 'En espera', activo: 'bg-amber-500 text-white', hover: 'hover:bg-amber-50 hover:text-amber-800' },
+    { d: 'NO_PASA', icono: '✕', texto: 'No seleccionar', activo: 'bg-red-600 text-white', hover: 'hover:bg-red-50 hover:text-red-700' },
+  ];
   return (
-    <div className="flex flex-wrap items-center justify-end gap-1.5">
-      {boton('PASA', 'Seleccionar', 'border-green-600 bg-green-600 text-white', 'hover:bg-green-50')}
-      {boton('ESPERA', actual === 'ESPERA' && f.puesto_espera ? `En espera · N°${f.puesto_espera}` : 'En espera', 'border-amber-500 bg-amber-500 text-white', 'hover:bg-amber-50')}
-      {boton('NO_PASA', 'No seleccionar', 'border-red-600 bg-red-600 text-white', 'hover:bg-red-50')}
+    <div role="group" aria-label={`Decisión sobre ${nombreCompleto(f)}`}
+      className={`${ancho ? 'flex w-full' : 'inline-flex'} overflow-hidden rounded-md border border-gray-300 bg-white text-xs shadow-sm`}>
+      {opciones.map((o, i) => (
+        <button key={o.d} disabled={ocupado} aria-pressed={actual === o.d} onClick={() => onMarcar(actual === o.d ? null : o.d)}
+          title={actual === o.d ? 'Clic de nuevo para quitar la decisión' : undefined}
+          className={`flex-1 whitespace-nowrap px-2.5 py-1.5 font-medium transition-colors disabled:opacity-60 ${i ? 'border-l border-gray-300' : ''} ${actual === o.d ? o.activo : `text-gray-600 ${o.hover}`}`}>
+          <span aria-hidden="true">{o.icono}</span> {o.texto}
+        </button>
+      ))}
     </div>
   );
 }
@@ -415,9 +428,9 @@ function FilaFinalista({ f, soloLectura, ocupado, comparar, sinCupoParaComparar,
         {ap ? <span className={`rounded border px-1.5 py-0.5 text-xs ${APRECIACIONES[ap].chip}`}>{APRECIACIONES[ap].texto}</span> : <span className="text-xs text-gray-400">sin apreciación</span>}
       </td>
       <td>
-        <div className="flex items-center justify-end gap-1.5">
+        <div className="flex flex-col items-end gap-1">
           <Decision f={f} soloLectura={soloLectura} ocupado={ocupado} onMarcar={onMarcar} />
-          <button className="btn-secundario btn-chico whitespace-nowrap" onClick={onAbrir}>Ver ficha</button>
+          <button className="text-xs text-gray-500 underline hover:text-gray-900" onClick={onAbrir}>Ver ficha →</button>
         </div>
       </td>
     </tr>
@@ -614,43 +627,64 @@ function Comparador({ finalistas, soloLectura, ocupado, onCerrar, onAbrir, onMar
   finalistas: Finalista[]; soloLectura: boolean; ocupado: boolean; onCerrar: () => void; onAbrir: (id: string) => void; onMarcar: (f: Finalista, d: Eleccion) => void;
 }) {
   const observaciones = (f: Finalista) => f.entrevistas.filter((e) => e.observaciones).map((e) => `${etiquetaEntrevista(e.etapa)}: ${e.observaciones}`).join('\n');
-  const columnas = `grid-cols-[150px_repeat(${finalistas.length},minmax(0,1fr))]`;
+  // Columnas fijas con estilo en línea (una clase de Tailwind armada en el momento no se genera).
+  const columnas = { gridTemplateColumns: `170px repeat(${finalistas.length}, minmax(220px, 1fr))` };
+  const fila = (titulo: ReactNode, celdas: ReactNode[], par: boolean, claseCelda: (i: number) => string = () => '') => (
+    <div className={`grid items-stretch ${par ? 'bg-gray-50/70' : ''}`} style={columnas}>
+      <div className="px-3 py-2 text-xs font-medium text-gray-500">{titulo}</div>
+      {celdas.map((c, i) => <div key={finalistas[i].id} className={`border-l border-gray-100 px-3 py-2 text-sm ${claseCelda(i)}`}>{c}</div>)}
+    </div>
+  );
+  const vacio = <span className="text-gray-300">—</span>;
   return (
-    <Modal titulo="Comparar finalistas" onCerrar={onCerrar} ancho="max-w-6xl" pie={<button className="btn-secundario" onClick={onCerrar}>Cerrar</button>}>
-      <div className="overflow-x-auto text-sm">
-        <div className={`grid min-w-[640px] ${columnas} gap-x-3`}>
-          <div />
-          {finalistas.map((f) => (
-            <div key={f.id} className="border-b border-gray-200 pb-2">
-              <button className="text-left font-semibold hover:underline" onClick={() => onAbrir(f.id)} title="Ver ficha completa">{nombreCompleto(f)}</button>
-              <div className="text-xs text-gray-500"><span className="font-mono text-gray-700">{f.codigo}</span> · {f.liceo}</div>
-            </div>
-          ))}
+    <Modal titulo={`Comparar ${finalistas.length} finalistas`} onCerrar={onCerrar} ancho="max-w-6xl" pie={<button className="btn-secundario" onClick={onCerrar}>Cerrar</button>}>
+      <div className="overflow-x-auto">
+        <div className="min-w-[640px] overflow-hidden rounded-lg border border-gray-200">
+          {/* Encabezado: una tarjeta por finalista */}
+          <div className="grid border-b border-gray-200 bg-white" style={columnas}>
+            <div />
+            {finalistas.map((f) => {
+              const rsh = rshDe(f);
+              return (
+                <div key={f.id} className="border-l border-gray-100 p-3">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-11 w-11 flex-shrink-0 flex-col items-center justify-center rounded-full bg-marca-50 text-marca-800" title="Lugar en el ranking">
+                      <span className="text-base font-bold leading-none">{f.ranking?.posicion ?? '—'}</span>
+                      <span className="text-[9px] uppercase tracking-wide">ranking</span>
+                    </div>
+                    <div className="min-w-0">
+                      <button className="text-left text-sm font-semibold leading-snug text-gray-900 hover:underline" onClick={() => onAbrir(f.id)} title="Ver ficha completa">{nombreCompleto(f)}</button>
+                      <div className="truncate text-xs text-gray-500" title={f.liceo}><span className="font-mono text-gray-700">{f.codigo}</span> · {f.liceo}</div>
+                      <div className="mt-1 flex flex-wrap gap-1 text-[11px]">
+                        {f.ranking?.puntaje_total != null && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-gray-700">{nota(f.ranking.puntaje_total)} pts</span>}
+                        {(rsh.valor !== null || rsh.pendiente) && <EtiquetaRshFinalista f={f} />}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
 
           {GRUPOS_COMPARACION.map((g) => {
-            const filas = g.filas.filter((fila) => finalistas.some((f) => (fila.texto ? fila.texto(f) : fila.valor(f)) !== null));
+            const filas = g.filas.filter((fl) => finalistas.some((f) => (fl.texto ? fl.texto(f) : fl.valor(f)) !== null));
             if (!filas.length) return null;
             return (
-              <div key={g.titulo} className="contents">
-                <div className={`col-span-full mt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-400`}>{g.titulo}</div>
-                {filas.map((fila) => {
-                  const valores = finalistas.map(fila.valor);
-                  const mejores = extremos(valores, fila.mejor);
-                  const necesitan = extremos(valores, fila.necesidad);
+              <div key={g.titulo}>
+                <div className="border-y border-gray-200 bg-gray-100/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">{g.titulo}</div>
+                {filas.map((fl, k) => {
+                  const valores = finalistas.map(fl.valor);
+                  const mejores = extremos(valores, fl.mejor);
+                  const necesitan = extremos(valores, fl.necesidad);
                   return (
-                    <div key={fila.titulo} className="contents">
-                      <div className="border-b border-gray-100 py-1.5 text-xs text-gray-500">{fila.titulo}</div>
-                      {finalistas.map((f, i) => {
-                        const v = fila.texto ? fila.texto(f) : fila.valor(f);
-                        const vacio = v === null || v === undefined || v === '';
-                        return (
-                          <div key={f.id} className={`border-b border-gray-100 px-1.5 py-1.5 ${mejores.has(i) ? 'rounded bg-green-50 font-semibold text-green-800' : ''}`}
-                            title={mejores.has(i) ? 'Mejor de los comparados' : necesitan.has(i) ? 'Mayor necesidad de los comparados' : undefined}>
-                            {vacio ? <span className="text-gray-300">—</span>
-                              : necesitan.has(i) ? <span className="underline decoration-amber-500 decoration-2 underline-offset-4">{v}</span> : v}
-                          </div>
-                        );
-                      })}
+                    <div key={fl.titulo}>
+                      {fila(fl.titulo, finalistas.map((f, i) => {
+                        const v = fl.texto ? fl.texto(f) : fl.valor(f);
+                        if (v === null || v === undefined || v === '') return vacio;
+                        if (mejores.has(i)) return <span className="inline-flex items-center gap-1 rounded bg-green-100 px-1.5 py-0.5 font-semibold text-green-800" title="Mejor de los comparados">▲ {v}</span>;
+                        if (necesitan.has(i)) return <span className="underline decoration-amber-500 decoration-2 underline-offset-4" title="Mayor necesidad de los comparados">{v}</span>;
+                        return <span className="text-gray-800">{v}</span>;
+                      }), k % 2 === 1)}
                     </div>
                   );
                 })}
@@ -658,30 +692,29 @@ function Comparador({ finalistas, soloLectura, ocupado, onCerrar, onAbrir, onMar
             );
           })}
 
-          {finalistas.some((f) => observaciones(f)) && (
-            <div className="contents">
-              <div className="col-span-full mt-3 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Entrevistas</div>
-              <div className="border-b border-gray-100 py-1.5 text-xs text-gray-500">Observaciones</div>
-              {finalistas.map((f) => <div key={f.id} className="whitespace-pre-line border-b border-gray-100 px-1.5 py-1.5 text-xs text-gray-700">{observaciones(f) || <span className="text-gray-300">—</span>}</div>)}
-            </div>
-          )}
-          {finalistas.some((f) => f.notas) && (
-            <div className="contents">
-              <div className="border-b border-gray-100 py-1.5 text-xs text-gray-500">Notas del comité</div>
-              {finalistas.map((f) => <div key={f.id} className="whitespace-pre-line border-b border-gray-100 px-1.5 py-1.5 text-xs text-gray-700">{f.notas || <span className="text-gray-300">—</span>}</div>)}
+          {(finalistas.some((f) => observaciones(f)) || finalistas.some((f) => f.notas)) && (
+            <div>
+              <div className="border-y border-gray-200 bg-gray-100/80 px-3 py-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">Entrevistas y comité</div>
+              {finalistas.some((f) => observaciones(f)) && fila('Observaciones', finalistas.map((f) => observaciones(f)
+                ? <p className="whitespace-pre-line text-xs leading-relaxed text-gray-700">{observaciones(f)}</p> : vacio), false)}
+              {finalistas.some((f) => f.notas) && fila('Notas del comité', finalistas.map((f) => f.notas
+                ? <p className="whitespace-pre-line text-xs leading-relaxed text-gray-700">{f.notas}</p> : vacio), true)}
             </div>
           )}
 
-          <div className="contents">
-            <div className="py-3 text-xs text-gray-500">Decisión</div>
+          {/* Decisión: al pie de cada columna, a lo ancho */}
+          <div className="grid border-t-2 border-gray-200 bg-white" style={columnas}>
+            <div className="px-3 py-3 text-xs font-semibold text-gray-700">Decisión</div>
             {finalistas.map((f) => (
-              <div key={f.id} className="py-2"><div className="flex justify-start"><Decision f={f} soloLectura={soloLectura} ocupado={ocupado} onMarcar={(d) => onMarcar(f, d)} /></div></div>
+              <div key={f.id} className="border-l border-gray-100 px-3 py-3">
+                <Decision f={f} soloLectura={soloLectura} ocupado={ocupado} ancho onMarcar={(d) => onMarcar(f, d)} />
+              </div>
             ))}
           </div>
         </div>
       </div>
       <p className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-gray-500">
-        <span><span className="rounded bg-green-50 px-1.5 py-0.5 font-semibold text-green-800">verde</span> mejor desempeño de los comparados</span>
+        <span><span className="rounded bg-green-100 px-1.5 py-0.5 font-semibold text-green-800">▲ verde</span> mejor desempeño de los comparados</span>
         <span><span className="underline decoration-amber-500 decoration-2 underline-offset-4">subrayado</span> mayor necesidad (hogar con menos recursos o más cargas)</span>
         <span>Sin marca cuando los valores son iguales o falta el dato.</span>
       </p>

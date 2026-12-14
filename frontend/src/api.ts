@@ -179,6 +179,46 @@ export interface PreviaFormulario {
   filas: FilaFormulario[];
 }
 export interface Encuentro { id: string; fecha: string; enlace: string | null; inscritos: number; asistentes: number; ausentes: number }
+
+/** Estudiante tal como lo devuelven las importaciones del encuentro online. */
+export interface EstudianteEncuentro { id: string; codigo: string; nombre: string; liceo: string; encuentroEventoId: string | null }
+export type CampoInscripcion = 'nombre' | 'apellido1' | 'apellido2' | 'rut' | 'liceo' | 'horario';
+/** Revisión del Excel del formulario de horarios (Microsoft Forms). */
+export interface PreviaInscripciones {
+  hoja: string;
+  columnas: { indice: number; titulo: string; ejemplo: string | null }[];
+  mapeo: Record<CampoInscripcion, number | null>;
+  /** Horarios distintos del archivo: la fecha que se entendió y la fecha del encuentro que le corresponde (si existe). */
+  horarios: { texto: string; fecha: string | null; eventoId: string | null; respuestas: number }[];
+  fechas: { id: string; fecha: string }[];
+  resumen: { respuestas: number; calzan: number; ambiguas: number; sinCalce: number; repetidas: number };
+  filas: {
+    fila: number;
+    respuesta: { nombre: string | null; liceo: string | null; horario: string | null; rut: string | null };
+    liceo: string | null;
+    calce: 'CALZA' | 'AMBIGUO' | 'SIN_CALCE';
+    invitado: EstudianteEncuentro | null;
+    candidatos: EstudianteEncuentro[];
+    avisos: string[];
+    repetida: boolean;
+  }[];
+  /** En la etapa del encuentro y sin respuesta en el formulario. */
+  sinResponder: EstudianteEncuentro[];
+}
+/** Revisión del informe de asistencia de Teams de una fecha. */
+export interface PreviaTeams {
+  reunion: { titulo: string | null; inicio: string | null; duracionMinutos: number | null };
+  fecha: { id: string; fecha: string; coincide: boolean; otra: { id: string; fecha: string } | null };
+  inscritos: EstudianteEncuentro[];
+  filas: {
+    fila: number;
+    teams: { nombre: string; email: string | null; rol: string | null; minutos: number; entrada: string | null };
+    calce: 'CALZA' | 'SUGERENCIA' | 'AMBIGUO' | 'SIN_CALCE' | 'EQUIPO';
+    invitado: EstudianteEncuentro | null;
+    candidatos: EstudianteEncuentro[];
+    avisos: string[];
+  }[];
+}
 export type Grupo = 'CONTRAPARTES' | 'DIRECTORES' | 'LICEO' | 'POSTULANTES' | 'DIRECTIVOS';
 export interface Plantilla {
   id: string; nombre: string; proposito: string; asunto: string; cuerpo: string;
@@ -211,8 +251,10 @@ export interface PreviaEnvio {
   excluidos: { clave: string; nombre: string; liceo: string; motivo: string }[];
   advertencias: string[];
 }
-export type TipoFiltroEtapa = 'EN_ETAPA' | 'FALTAN_REQUISITOS' | 'PASA' | 'NO_PASA';
-export interface FiltroEtapa { etapaId: string; tipo: TipoFiltroEtapa; soloSinAviso?: boolean }
+export type TipoFiltroEtapa = 'EN_ETAPA' | 'FALTAN_REQUISITOS' | 'PASA' | 'NO_PASA'
+  | 'ENCUENTRO_SIN_FECHA' | 'ENCUENTRO_FECHA' | 'ENCUENTRO_AUSENTES';
+/** eventoId: fecha del encuentro online (ENCUENTRO_FECHA / ENCUENTRO_AUSENTES). */
+export interface FiltroEtapa { etapaId: string; tipo: TipoFiltroEtapa; soloSinAviso?: boolean; eventoId?: string }
 export interface SolicitudEnvio {
   grupo: Grupo; proposito?: string; asunto: string; cuerpo: string; plantillaId?: string; adjuntoIds?: string[];
   liceoIds?: string[]; postulacionIds?: string[]; envioOrigenId?: string; excluir?: string[]; filtroEtapa?: FiltroEtapa;
@@ -301,7 +343,9 @@ export interface PreviaRanking {
   anterior: { nombre_archivo: string; cargado_en: string } | null;
   resumen: { filas: number; calzan: number; sinCalce: number; conAvisos: number };
 }
-export interface CargaRanking { carga: { id: string; nombre_archivo: string; cargado_en: string; filas_ok: number; advertencias: Observacion[] } | null }
+/** Puntaje máximo de cada parte del ranking, según los títulos del Excel (null = el título no lo trae). */
+export interface MaximosRanking { academico: number | null; socioeconomico: number | null; compromiso: number | null; total: number | null }
+export interface CargaRanking { carga: { id: string; nombre_archivo: string; cargado_en: string; filas_ok: number; advertencias: Observacion[]; maximos: MaximosRanking | null } | null }
 
 // --- Tareas de la etapa (pantalla de Inicio) ---------------------------------
 export interface TareaEtapa {
@@ -411,6 +455,7 @@ export const PROPOSITOS: Record<string, string> = {
   INFORME_DIRECTIVOS: 'Informe a los directivos',
   SOLICITUD_ENTREVISTA: 'Fechas de entrevista (al colegio)',
   CONFIRMACION_ENTREVISTA: 'Tu entrevista (al estudiante)',
+  ENCUENTRO_ONLINE: 'Encuentro online',
   OTRO: 'Otro',
 };
 export const GRUPOS: Record<Grupo, string> = {

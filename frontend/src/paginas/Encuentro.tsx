@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Encuentro, VistaAvance } from '../api';
-import { Caja, Modal, useAviso, Vacio } from '../ui';
+import { Caja, Icono, Modal, useAviso, Vacio } from '../ui';
 
 type Fila = VistaAvance['estudiantes'][number];
 const nombre = (f: Fila) => `${f.apellido_paterno} ${f.apellido_materno ?? ''}, ${f.nombres}`.replace(' ,', ',');
@@ -17,8 +18,12 @@ export function useEncuentros() {
  * Fechas del encuentro online de la etapa 2: inscritos, asistentes y ausentes de
  * cada una, y agregar o quitar fechas. Al hacer clic en una fecha se filtra la tabla.
  */
-export function FechasEncuentro({ seleccionada, onSeleccionar, onAsistencia }: {
+export function FechasEncuentro({ seleccionada, onSeleccionar, onAsistencia, onTeams, etapaId }: {
   seleccionada?: string; onSeleccionar?: (id: string) => void; onAsistencia?: (e: Encuentro) => void;
+  /** Subir el informe de asistencia de Teams de una fecha. */
+  onTeams?: (e: Encuentro) => void;
+  /** Etapa del encuentro: habilita los correos de cada fecha (recordatorio y a los que no se conectaron). */
+  etapaId?: string;
 } = {}) {
   const qc = useQueryClient();
   const avisar = useAviso();
@@ -31,6 +36,12 @@ export function FechasEncuentro({ seleccionada, onSeleccionar, onAsistencia }: {
     onSuccess: (l) => { aplicar(l); setNueva({ fecha: '', enlace: '' }); setAgregando(false); avisar('Fecha agregada'); },
     onError: (e: Error) => avisar(e.message, 'error'),
   });
+  const [editandoEnlace, setEditandoEnlace] = useState<{ id: string; enlace: string } | null>(null);
+  const guardarEnlace = useMutation({
+    mutationFn: (x: { id: string; enlace: string }) => api.patch<Encuentro[]>(`/encuentros/${x.id}`, { enlace: x.enlace.trim() || null }),
+    onSuccess: (l) => { aplicar(l); setEditandoEnlace(null); avisar('Enlace guardado'); },
+    onError: (e: Error) => avisar(e.message, 'error'),
+  });
   const borrar = useMutation({
     mutationFn: (id: string) => api.del<Encuentro[]>(`/encuentros/${id}`),
     onSuccess: (l) => { aplicar(l); avisar('Fecha eliminada'); },
@@ -38,42 +49,110 @@ export function FechasEncuentro({ seleccionada, onSeleccionar, onAsistencia }: {
   });
 
   return (
-    <div className="tarjeta p-4">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="subtitulo">Fechas del encuentro online</h2>
+    <div className="tarjeta p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base font-semibold text-gray-900">Fechas del encuentro online</h2>
+          {encuentros && encuentros.length > 0 && (
+            <p className="text-xs text-gray-500">
+              {onSeleccionar ? 'Haz clic en la fecha para ver solo sus estudiantes en la tabla. ' : ''}
+              Después de cada sesión, sube el informe de asistencia de Teams.
+            </p>
+          )}
+        </div>
         {!agregando && <button className="btn-secundario btn-chico" onClick={() => setAgregando(true)}>+ Agregar fecha</button>}
       </div>
       {encuentros?.length === 0 && !agregando && (
         <p className="text-sm text-gray-500">Aún no hay fechas. Agrega las fechas del encuentro para poder inscribir a los estudiantes.</p>
       )}
-      <div className="flex flex-wrap gap-2">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {encuentros?.map((e) => {
           const paso = new Date(e.fecha) < new Date();
           const activa = seleccionada === e.id;
           const sinRegistrar = e.inscritos - e.asistentes - e.ausentes;
+          const registrada = e.asistentes + e.ausentes > 0;
+          const faltaTeams = paso && e.inscritos > 0 && sinRegistrar > 0;
           return (
-            <div key={e.id} className={`rounded-md border px-3 py-2 text-sm ${activa ? 'border-gray-900 ring-1 ring-gray-900' : paso ? 'border-gray-200' : 'border-green-200'} ${paso ? 'bg-gray-50' : 'bg-green-50'}`}>
-              <button className="block text-left font-medium capitalize text-gray-900 hover:underline disabled:no-underline" disabled={!onSeleccionar}
-                onClick={() => onSeleccionar?.(activa ? '' : e.id)} title={onSeleccionar ? (activa ? 'Quitar filtro' : 'Ver solo esta fecha en la tabla') : undefined}>
-                {fechaEncuentro(e.fecha)}
-              </button>
-              <div className="text-xs text-gray-600">
-                <strong>{e.inscritos}</strong> inscritos
-                {(paso || e.asistentes + e.ausentes > 0) && <>
-                  {' · '}<strong className="text-green-700">{e.asistentes}</strong> asistieron
-                  {' · '}<strong className="text-red-700">{e.ausentes}</strong> no
-                  {sinRegistrar > 0 && <> · <span className="text-yellow-700">{sinRegistrar} sin registrar</span></>}
-                </>}
-                {e.enlace && <> · <a href={e.enlace} target="_blank" rel="noreferrer" className="underline">enlace</a></>}
+            <div key={e.id} className={`flex flex-col rounded-lg border p-4 ${activa ? 'border-gray-900 ring-1 ring-gray-900' : faltaTeams ? 'border-yellow-300' : paso ? 'border-gray-200' : 'border-green-200'} ${paso ? 'bg-white' : 'bg-green-50/60'}`}>
+              <div className="flex items-start justify-between gap-2">
+                <button className="text-left text-base font-semibold capitalize text-gray-900 hover:underline disabled:no-underline" disabled={!onSeleccionar}
+                  onClick={() => onSeleccionar?.(activa ? '' : e.id)} title={onSeleccionar ? (activa ? 'Quitar filtro' : 'Ver solo esta fecha en la tabla') : undefined}>
+                  {fechaEncuentro(e.fecha)}
+                </button>
+                <span className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] font-medium ${paso ? 'bg-gray-100 text-gray-600' : 'bg-green-100 text-green-800'}`}>{paso ? 'realizado' : 'próximo'}</span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-md bg-gray-50 px-2 py-1.5">
+                  <div className="text-lg font-bold tabular-nums text-gray-900">{e.inscritos}</div>
+                  <div className="text-[11px] text-gray-500">inscritos</div>
+                </div>
+                <div className="rounded-md bg-gray-50 px-2 py-1.5">
+                  <div className={`text-lg font-bold tabular-nums ${registrada ? 'text-green-700' : 'text-gray-300'}`}>{registrada ? e.asistentes : '—'}</div>
+                  <div className="text-[11px] text-gray-500">asistieron</div>
+                </div>
+                <div className="rounded-md bg-gray-50 px-2 py-1.5">
+                  <div className={`text-lg font-bold tabular-nums ${registrada ? 'text-red-700' : 'text-gray-300'}`}>{registrada ? e.ausentes : '—'}</div>
+                  <div className="text-[11px] text-gray-500">no asistieron</div>
+                </div>
+              </div>
+              {registrada && e.inscritos > 0 && (
+                <div className="mt-2 h-1.5 overflow-hidden rounded bg-gray-100" aria-hidden="true">
+                  <div className="h-full bg-green-600" style={{ width: `${(e.asistentes / e.inscritos) * 100}%` }} />
+                </div>
+              )}
+
+              {/* Acción principal: subir la asistencia de Teams (resaltada si la sesión ya pasó y falta). */}
+              {onTeams && (paso || e.inscritos > 0) && (
+                <div className={`mt-3 rounded-md ${faltaTeams ? 'border border-yellow-200 bg-yellow-50 p-2.5' : ''}`}>
+                  {faltaTeams && (
+                    <p className="mb-1.5 text-xs font-medium text-yellow-800">
+                      {registrada ? `Faltan ${sinRegistrar} por registrar.` : 'La sesión ya se realizó: falta registrar la asistencia.'}
+                    </p>
+                  )}
+                  <button className={`${faltaTeams ? 'btn-excel' : 'btn-excel-suave'} w-full justify-center`} onClick={() => onTeams(e)}
+                    title="Informe de asistencia descargado desde Teams (.csv)">
+                    <Icono tipo="carpeta" /> {registrada ? 'Volver a subir asistencia de Teams' : 'Subir asistencia de Teams'}
+                  </button>
+                </div>
+              )}
+
+              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                {onAsistencia && e.inscritos > 0 && (
+                  <button className="text-gray-600 underline hover:text-gray-900" onClick={() => onAsistencia(e)}>
+                    {registrada ? 'Corregir asistencia a mano' : 'Marcar asistencia a mano'}
+                  </button>
+                )}
+                {etapaId && e.inscritos > 0 && !paso && (
+                  <Link className="text-gray-600 underline hover:text-gray-900" title="Correo a los inscritos con su fecha, hora y el enlace de Teams"
+                    to={`/comunicacion?nuevo=1&etapa=${etapaId}&tipo=ENCUENTRO_FECHA&evento=${e.id}&volver=${encodeURIComponent(`/avance/${etapaId}`)}`}>Recordatorio con enlace</Link>
+                )}
+                {etapaId && e.ausentes > 0 && (
+                  <Link className="text-gray-600 underline hover:text-gray-900" title="Correo a los inscritos que no se conectaron"
+                    to={`/comunicacion?nuevo=1&etapa=${etapaId}&tipo=ENCUENTRO_AUSENTES&evento=${e.id}&volver=${encodeURIComponent(`/avance/${etapaId}`)}`}>Escribir a los {e.ausentes} que no se conectaron</Link>
+                )}
                 {!e.inscritos && (
-                  <button className="ml-2 text-gray-400 hover:text-red-700" onClick={() => borrar.mutate(e.id)} aria-label="Eliminar fecha">eliminar</button>
+                  <button className="text-gray-400 underline hover:text-red-700" onClick={() => borrar.mutate(e.id)}>Eliminar fecha</button>
                 )}
               </div>
-              {onAsistencia && e.inscritos > 0 && (
-                <button className="mt-1 text-xs font-medium text-green-800 underline hover:text-green-950" onClick={() => onAsistencia(e)}>
-                  {e.asistentes + e.ausentes > 0 ? 'Corregir asistencia' : 'Registrar asistencia'}
-                </button>
-              )}
+
+              <div className="mt-auto pt-2 text-xs">
+                {editandoEnlace?.id === e.id ? (
+                  <div className="flex gap-1">
+                    <input className="input min-w-0 flex-1 px-2 py-1 text-xs" placeholder="https://teams.microsoft.com/…" autoFocus value={editandoEnlace.enlace}
+                      onChange={(ev) => setEditandoEnlace({ id: e.id, enlace: ev.target.value })} aria-label="Enlace de Teams"
+                      onKeyDown={(ev) => { if (ev.key === 'Enter') guardarEnlace.mutate(editandoEnlace); if (ev.key === 'Escape') setEditandoEnlace(null); }} />
+                    <button className="btn-primario btn-chico" disabled={guardarEnlace.isPending} onClick={() => guardarEnlace.mutate(editandoEnlace)}>Guardar</button>
+                  </div>
+                ) : e.enlace ? (
+                  <span className="text-gray-500">
+                    <a href={e.enlace} target="_blank" rel="noreferrer" className="underline hover:text-gray-900">Enlace de Teams</a>
+                    {!paso && <> · <button className="underline hover:text-gray-900" onClick={() => setEditandoEnlace({ id: e.id, enlace: e.enlace ?? '' })}>cambiar</button></>}
+                  </span>
+                ) : !paso && (
+                  <button className="text-yellow-700 underline" onClick={() => setEditandoEnlace({ id: e.id, enlace: '' })}>Falta el enlace de Teams: agregarlo</button>
+                )}
+              </div>
             </div>
           );
         })}

@@ -51,6 +51,9 @@ services:
       - ./db/26_genero_saludo.sql:/docker-entrypoint-initdb.d/26_genero_saludo.sql:ro
       - ./db/27_flujo_colores_entrevistas.sql:/docker-entrypoint-initdb.d/27_flujo_colores_entrevistas.sql:ro
       - ./db/28_correos_entrevistas.sql:/docker-entrypoint-initdb.d/28_correos_entrevistas.sql:ro
+      - ./db/29_encuentro_online.sql:/docker-entrypoint-initdb.d/29_encuentro_online.sql:ro
+      - ./db/30_maximos_ranking.sql:/docker-entrypoint-initdb.d/30_maximos_ranking.sql:ro
+      - ./db/31_cupo_ronda_2.sql:/docker-entrypoint-initdb.d/31_cupo_ronda_2.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U becas -d becas"]
       interval: 5s
