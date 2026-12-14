@@ -44,6 +44,6 @@ CREATE TABLE IF NOT EXISTS entrevistas (
 );
 CREATE INDEX IF NOT EXISTS ix_entrevistas_etapa ON entrevistas (etapa_id, fecha_hora);
 CREATE TRIGGER tg_entrevistas_ts BEFORE UPDATE ON entrevistas
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 COMMIT;

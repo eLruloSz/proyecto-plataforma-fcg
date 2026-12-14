@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS fichas_postulacion (
 );
 DROP TRIGGER IF EXISTS tg_fichas_ts ON fichas_postulacion;
 CREATE TRIGGER tg_fichas_ts BEFORE UPDATE ON fichas_postulacion
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 -- ---------------------------------------------------------------------------
 -- Ranking (filas del Excel calculado por la fundación)

@@ -41,7 +41,7 @@ CREATE TABLE usuarios (
 );
 CREATE UNIQUE INDEX ux_usuarios_email ON usuarios (LOWER(email));
 CREATE TRIGGER tg_usuarios_ts BEFORE UPDATE ON usuarios
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 
 -- ============================================================================
@@ -61,7 +61,7 @@ CREATE TABLE liceos (
   CONSTRAINT ux_liceos_codigo UNIQUE (codigo)
 );
 CREATE TRIGGER tg_liceos_ts BEFORE UPDATE ON liceos
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 -- tipo CONTRAPARTE: encargado/a de la beca en el liceo (destinatario habitual).
 -- tipo DIRECTOR: se usa para el primer contacto, antes de confirmar contraparte.
@@ -80,7 +80,7 @@ CREATE TABLE contactos_liceo (
 -- Un solo contacto de cada tipo por liceo
 CREATE UNIQUE INDEX ux_contacto_tipo ON contactos_liceo (liceo_id, tipo);
 CREATE TRIGGER tg_contactos_ts BEFORE UPDATE ON contactos_liceo
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 
 -- ============================================================================
@@ -102,7 +102,7 @@ CREATE TABLE procesos (
   CONSTRAINT ux_procesos_anio UNIQUE (anio)
 );
 CREATE TRIGGER tg_procesos_ts BEFORE UPDATE ON procesos
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 -- Colores en la interfaz: CERRADA = verde, ACTIVA = amarillo, PENDIENTE = gris.
 CREATE TABLE etapas (
@@ -135,7 +135,7 @@ CREATE TABLE participaciones_liceo (
   CONSTRAINT ux_participacion UNIQUE (proceso_id, liceo_id)
 );
 CREATE TRIGGER tg_participaciones_ts BEFORE UPDATE ON participaciones_liceo
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 
 -- ============================================================================
@@ -164,7 +164,7 @@ CREATE TABLE hitos_liceo (
   CONSTRAINT ux_hito UNIQUE (proceso_id, liceo_id, codigo)
 );
 CREATE TRIGGER tg_hitos_ts BEFORE UPDATE ON hitos_liceo
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 
 -- ============================================================================
@@ -224,7 +224,7 @@ CREATE TABLE personas (
 );
 CREATE UNIQUE INDEX ux_personas_rut ON personas (rut) WHERE rut IS NOT NULL;
 CREATE TRIGGER tg_personas_ts BEFORE UPDATE ON personas
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 -- Eventos: encuentro online de presentación (3 fechas), visitas a liceos.
 CREATE TABLE eventos (
@@ -273,7 +273,7 @@ CREATE TABLE postulaciones (
 CREATE INDEX ix_postulaciones_estado ON postulaciones (proceso_id, estado);
 CREATE INDEX ix_postulaciones_liceo ON postulaciones (proceso_id, liceo_id);
 CREATE TRIGGER tg_postulaciones_ts BEFORE UPDATE ON postulaciones
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 CREATE TABLE comentarios_postulacion (
   id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -302,7 +302,7 @@ CREATE TABLE plantillas_correo (
   actualizado_en   TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE TRIGGER tg_plantillas_ts BEFORE UPDATE ON plantillas_correo
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 -- Archivos guardados en disco; la base solo guarda la referencia.
 CREATE TABLE archivos (
@@ -372,7 +372,7 @@ CREATE INDEX ix_destinatarios_envio ON envio_destinatarios (envio_id);
 CREATE INDEX ix_destinatarios_liceo ON envio_destinatarios (liceo_id);
 CREATE INDEX ix_destinatarios_externo ON envio_destinatarios (id_externo);
 CREATE TRIGGER tg_destinatarios_ts BEFORE UPDATE ON envio_destinatarios
-  FOR EACH ROW EXECUTE FUNCTION fn_actualizar_timestamp();
+  FOR EACH ROW EXECUTE PROCEDURE fn_actualizar_timestamp();
 
 
 -- ============================================================================
