@@ -53,7 +53,17 @@
   pointer-events: none;
   background: url('/fondo-formas.png') no-repeat center / contain;
 }
-/* Arriba a la derecha (espejada para que el borde cortado quede fuera de la pantalla) */
-.fondo-marca::before { top: -60px; right: -40px; width: 300px; height: 500px; transform: scaleX(-1); opacity: 0.14; }
-/* Abajo a la izquierda */
-.fondo-marca::after { bottom: -220px; left: -30px; width: 260px; height: 433px; opacity: 0.10; }
+/* La imagen viene cortada por la izquierda, arriba y abajo. Cada figura se pega al borde de la pantalla
+   que esconde su corte, y el borde que queda dentro de la pantalla se difumina con una máscara. */
+/* Arriba a la derecha: espejada (el corte izquierdo queda fuera por la derecha), pegada arriba; se difumina abajo. */
+.fondo-marca::before {
+  top: 0; right: 0; width: 300px; height: 500px; transform: scaleX(-1); opacity: 0.14;
+  -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+}
+/* Abajo a la izquierda: pegada al borde inferior e izquierdo (ahí están los cortes); se difumina arriba. */
+.fondo-marca::after {
+  bottom: 0; left: 0; width: 300px; height: 500px; opacity: 0.10;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 35%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 35%);
+}
