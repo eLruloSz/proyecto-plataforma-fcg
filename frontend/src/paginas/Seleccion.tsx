@@ -5,7 +5,7 @@ import { api, FichaPostulacion } from '../api';
 import { etiquetaEntrevista, useEtapa } from '../etapa';
 import { subirPautaCompletada } from '../pautas';
 import { useSesion } from '../sesion';
-import { Caja, Cargando, ErrorCarga, Etiqueta, fecha, Icono, Modal, nombreCompleto, nota, useAviso, Vacio } from '../ui';
+import { Caja, Cargando, ErrorCarga, Etiqueta, fecha, Icono, Modal, nombreCompleto, nota, useAviso, Vacio, coincideBusqueda } from '../ui';
 import { ESTADOS } from './Entrevistas';
 
 /**
@@ -158,7 +158,7 @@ export function Seleccion() {
     if (!v) return [];
     const q = sinTildes(busca.trim());
     const filtrados = v.candidatos.filter((f) => {
-      if (q && !sinTildes(`${nombreCompleto(f)} ${f.codigo} ${f.liceo}`).includes(q)) return false;
+      if (q && !coincideBusqueda(`${nombreCompleto(f)} ${f.codigo} ${f.liceo}`, q)) return false;
       if (liceoFiltro && f.liceo_codigo !== liceoFiltro) return false;
       switch (filtro) {
         case 'sin-decidir': return !f.confirmado && !f.resultado && !f.en_espera;

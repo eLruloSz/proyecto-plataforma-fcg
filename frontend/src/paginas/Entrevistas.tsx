@@ -6,7 +6,7 @@ import { useSesion } from '../sesion';
 import { useProceso } from '../Layout';
 import { DescargarPautas } from './DescargarPautas';
 import { useEtapa } from '../etapa';
-import { Caja, Cargando, ErrorCarga, fecha, Icono, Modal, useAviso, Vacio } from '../ui';
+import { Caja, Cargando, ErrorCarga, fecha, Icono, Modal, useAviso, Vacio, coincideBusqueda } from '../ui';
 
 /**
  * Los colores siguen el flujo real, de izquierda a derecha:
@@ -747,7 +747,7 @@ function AccionCelda({ calendario, dia, hora, porAgendar, colegio, onAgendar, on
     onSuccess: (c) => { aplicar(c); avisar('Bloqueo quitado'); onCerrar(); },
   });
   const titulo = new Date(`${dia}T12:00:00`).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' });
-  const lista = porAgendar.filter((e) => `${e.codigo} ${e.nombres} ${e.apellido_paterno} ${e.liceo}`.toLowerCase().includes(q.toLowerCase()));
+  const lista = porAgendar.filter((e) => coincideBusqueda(`${e.codigo} ${e.nombres} ${e.apellido_paterno} ${e.apellido_materno ?? ''} ${e.liceo}`, q));
 
   return (
     <Modal titulo={`${titulo}${hora ? `, ${hora} hrs` : ''}`} onCerrar={onCerrar} ancho="max-w-lg">

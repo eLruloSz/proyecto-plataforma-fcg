@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './index.css';
 import { ProveedorSesion, useSesion } from './sesion';
 import { ProveedorAvisos, Cargando, ErrorCarga } from './ui';
@@ -26,7 +26,12 @@ import { CartolasRsh } from './paginas/CartolasRsh';
 import { PantallaInicio, useInicio } from './paginas/InicioProceso';
 import { DetalleGeneracion, PaginaGeneraciones } from './paginas/Generaciones';
 
-const cliente = new QueryClient({
+// Cualquier cambio guardado (subir una nómina, marcar quién participa, enviar un correo…) puede
+// completar una tarea de la etapa: después de cada uno se recalcula "Qué hacer ahora".
+const cliente: QueryClient = new QueryClient({
+  mutationCache: new MutationCache({
+    onSettled: () => { void cliente.invalidateQueries({ queryKey: ['tareas'] }); },
+  }),
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 10_000 } },
 });
 

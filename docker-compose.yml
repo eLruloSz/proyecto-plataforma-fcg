@@ -54,6 +54,7 @@ services:
       - ./db/29_encuentro_online.sql:/docker-entrypoint-initdb.d/29_encuentro_online.sql:ro
       - ./db/30_maximos_ranking.sql:/docker-entrypoint-initdb.d/30_maximos_ranking.sql:ro
       - ./db/31_cupo_ronda_2.sql:/docker-entrypoint-initdb.d/31_cupo_ronda_2.sql:ro
+      - ./db/32_plantillas_estimado.sql:/docker-entrypoint-initdb.d/32_plantillas_estimado.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U becas -d becas"]
       interval: 5s
@@ -88,6 +89,10 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:-Fundación Carmen Goudie <becas@fundacion.local>}
       MAIL_REDIRIGIR_A: ${MAIL_REDIRIGIR_A:-}
+      # Microsoft 365 (si están las tres, se usan en vez de SMTP).
+      MS_TENANT_ID: ${MS_TENANT_ID:-}
+      MS_CLIENT_ID: ${MS_CLIENT_ID:-}
+      MS_CLIENT_SECRET: ${MS_CLIENT_SECRET:-}
       MAIL_WEBHOOK_TOKEN: token-de-desarrollo
       UPLOAD_DIR: /app/uploads
       CORS_ORIGINS: http://localhost:8080

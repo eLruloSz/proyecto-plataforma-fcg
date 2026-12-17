@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ErrorApi } from '../api';
 import { useSesion } from '../sesion';
-import { Cargando, ErrorCarga, fecha, Icono, Modal, useAviso, Vacio } from '../ui';
+import { Cargando, ErrorCarga, fecha, Icono, Modal, useAviso, Vacio, coincideBusqueda } from '../ui';
 
 /** Un estudiante de la etapa y los datos que le faltan a su pauta (lo que quedará en blanco en el Word). */
 export interface FilaPauta {
@@ -57,7 +57,7 @@ export function DescargarPautas({ etapaId, etapaNombre, bajadas, onBajadas, onCe
     const q = sinTildes(busca.trim());
     const tope = Number(rankingHasta);
     let r = todos.filter((f) => {
-      if (q && !sinTildes(`${f.nombre} ${f.codigo} ${f.liceo}`).includes(q)) return false;
+      if (q && !coincideBusqueda(`${f.nombre} ${f.codigo} ${f.liceo}`, q)) return false;
       if (liceo && f.liceo !== liceo) return false;
       if (datos === 'faltan' && !f.faltan.length) return false;
       if (datos === 'completos' && f.faltan.length) return false;

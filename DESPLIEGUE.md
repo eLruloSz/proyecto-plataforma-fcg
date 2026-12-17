@@ -43,8 +43,10 @@ Pega la `DATABASE_PUBLIC_URL`. Se ejecutan los 25 scripts de `db/` en orden. Sol
 | `CORS_ORIGINS` | `https://becas.fundacioncarmengoudie.cl` |
 | `UPLOAD_DIR` | `/app/uploads` |
 | `MAIL_REDIRIGIR_A` | tu correo personal (todos los correos llegan ahí) |
-| `SMTP_*`, `MAIL_FROM` | los de prueba (ver `.env.example` de la raíz); sin ellos los correos fallan pero la plataforma funciona |
-| `MAIL_WEBHOOK_TOKEN` | un texto aleatorio |
+| `MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET` | los de la app registrada en Microsoft Entra (los entrega la fundación); con ellos se envía por Microsoft 365 |
+| `MAIL_FROM` | la cuenta general de la fundación: `Fundación Carmen Goudie <postulacion@fundacioncarmengoudie.cl>` (con los `MS_*`; mientras se prueba con otro SMTP, el de esa cuenta de prueba) |
+| `SMTP_*` | solo si todavía no están los `MS_*` (ver `.env.example` de la raíz); sin ninguno los correos no salen pero la plataforma funciona |
+| `MAIL_WEBHOOK_TOKEN` | un texto aleatorio (con Microsoft 365 no se usa) |
 
 4. **Volumen** para los archivos subidos: clic derecho en el servicio → **Attach Volume**, ruta `/app/uploads`. Sin esto se pierden en cada despliegue.
 5. **Settings → Networking → Generate Domain** (puerto `3000`). Queda algo como `https://xxxx.up.railway.app`.

@@ -1,10 +1,10 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { ProcesoActualService } from '../common/proceso-actual.service';
 import { AuditoriaService } from '../common/auditoria.service';
 import { ArchivosService } from '../common/archivos.service';
 import { HitosService, HITO_RESPUESTA_POR_PROPOSITO, hitosDeEnvio } from '../hitos/hitos.service';
-import { MailerService, limpiarMessageId } from './mailer.service';
+import { ErrorCorreo, MailerService, limpiarMessageId } from './mailer.service';
 import { ajustarSaludo, asuntoVisible, reemplazarVariables, saludo, variablesDesconocidas } from './variables';
 import { filas } from '../common/sql';
 
@@ -102,7 +102,7 @@ interface Excluido {
 }
 
 @Injectable()
-export class EnviosService {
+export class EnviosService implements OnApplicationBootstrap {
   private readonly log = new Logger('Envios');
 
   constructor(
@@ -113,6 +113,30 @@ export class EnviosService {
     private readonly hitos: HitosService,
     private readonly mailer: MailerService,
   ) {}
+
+  /**
+   * Si el servidor se reinició a mitad de un envío (deploy, cPanel que apaga la app por
+   * inactividad…), los correos que quedaron «en cola» se retoman al arrancar.
+   */
+  async onApplicationBootstrap() {
+    try {
+      const pendientes = await this.ds.query(
+        `SELECT DISTINCT e.id, e.proceso_id, e.grupo, e.proposito, e.plantilla_id, e.envio_origen_id
+           FROM envios e JOIN envio_destinatarios d ON d.envio_id = e.id
+          WHERE d.entrega = 'PENDIENTE' ORDER BY e.id`);
+      if (!pendientes.length) return;
+      this.log.log(`Retomando ${pendientes.length} envío(s) que quedaron en cola.`);
+      void (async () => {
+        for (const e of pendientes) {
+          const hitos = e.grupo !== 'POSTULANTES' || e.proposito === 'INVITACION_ESTUDIANTES'
+            ? await hitosDeEnvio(this.ds, e.proposito, e.plantilla_id, e.envio_origen_id) : [];
+          await this.procesarEnvio(e.id, e.proceso_id, hitos);
+        }
+      })();
+    } catch (e) {
+      this.log.error(`No se pudieron retomar los envíos en cola: ${(e as Error).message}`);
+    }
+  }
 
   // -------------------------------------------------------------------------
   // Destinatarios
@@ -525,7 +549,7 @@ export class EnviosService {
   // -------------------------------------------------------------------------
 
   async enviar(s: SolicitudEnvio, usuarioId: string) {
-    const { proceso, usuario, comunes } = await this.valoresComunes(usuarioId);
+    const { proceso, comunes } = await this.valoresComunes(usuarioId);
     const { grupo, destinatarios } = await this.resolver(s, proceso.id);
     if (!destinatarios.length) throw new BadRequestException('No hay destinatarios con email para este envío.');
     await this.completarEstudiantes(s, grupo, destinatarios, proceso.id);
@@ -539,7 +563,16 @@ export class EnviosService {
       ? alcance.filter((x) => destinatarios.some((d) => d.postulacionId === x.id)) : alcance;
 
     const adjuntoIds = [...new Set(s.adjuntoIds ?? [])];
-    for (const id of adjuntoIds) await this.archivos.obtener(id); // valida que existan
+    let pesoAdjuntos = 0;
+    for (const id of adjuntoIds) pesoAdjuntos += Number((await this.archivos.obtener(id)).tamano_bytes) || 0; // valida que existan
+    // Con Microsoft 365 los adjuntos de un correo no pueden sumar más de ~2,8 MB (ver MailerService).
+    const limite = this.mailer.limiteAdjuntos;
+    if (limite && pesoAdjuntos > limite) {
+      const mb = (n: number) => (n / 1024 / 1024).toFixed(1).replace('.', ',');
+      throw new BadRequestException(
+        `Los adjuntos suman ${mb(pesoAdjuntos)} MB y el correo de la fundación acepta hasta ${mb(limite)} MB por correo. `
+        + 'Quita algún archivo o compártelo como enlace (por ejemplo, de OneDrive).');
+    }
 
     let proposito = s.proposito ?? 'OTRO';
     if (s.plantillaId && !s.proposito) {
@@ -608,11 +641,12 @@ export class EnviosService {
     // el resto de los correos a estudiantes no corresponde a ningún hito del liceo.
     const hitos = grupo !== 'POSTULANTES' || proposito === 'INVITACION_ESTUDIANTES'
       ? await hitosDeEnvio(this.ds, proposito, s.plantillaId, s.envioOrigenId) : [];
-    void this.procesarEnvio(envioId, proceso.id, hitos, usuario?.email);
+    // Sin «responder a»: las respuestas llegan a la misma casilla desde la que se envía (la cuenta general).
+    void this.procesarEnvio(envioId, proceso.id, hitos);
     return this.detalle(envioId);
   }
 
-  private async procesarEnvio(envioId: string, procesoId: string, hitos: string[], responderA?: string) {
+  private async procesarEnvio(envioId: string, procesoId: string, hitos: string[]) {
     try {
       const adjuntos = [];
       for (const a of await this.ds.query(
@@ -630,19 +664,20 @@ export class EnviosService {
       for (const d of pendientes) {
         try {
           const { idExterno } = await this.mailer.enviar({
-            para: d.email, cc: ccEnCada, cco, asunto: d.asunto_final, texto: d.cuerpo_final, responderA, adjuntos,
+            para: d.email, cc: ccEnCada, cco, asunto: d.asunto_final, texto: d.cuerpo_final, adjuntos,
           });
           await this.ds.query(
             `UPDATE envio_destinatarios SET entrega = 'ENVIADO', id_externo = $2, error = NULL WHERE id = $1`,
             [d.id, idExterno]);
           if (d.liceo_id) for (const hito of hitos) await this.hitos.marcarAutomatico(procesoId, d.liceo_id, hito);
         } catch (e) {
+          if (!(e instanceof ErrorCorreo)) this.log.warn(`Correo a ${d.email} falló: ${(e as Error).message}`);
           await this.ds.query(
             `UPDATE envio_destinatarios SET entrega = 'FALLIDO', error = $2 WHERE id = $1`,
-            [d.id, (e as Error).message.slice(0, 1000)]);
+            [d.id, mensajeFallo(e)]);
           await this.desmarcarEntrevistas(envioId, d.liceo_id, d.postulacion_id);
         }
-        await new Promise((r) => setTimeout(r, 150)); // no saturar el servidor SMTP
+        // La pausa entre correos la pone la cola de MailerService (30 por minuto con Microsoft).
       }
       // Copia única (solo envíos antiguos con cc_modo RESUMEN): el primer correo tal como llegó, con la lista de a quién se envió.
       if (envio?.cc_modo === 'RESUMEN' && cc.length && pendientes.length) {
@@ -655,7 +690,7 @@ export class EnviosService {
             texto: `Copia de un correo enviado desde la plataforma a ${pendientes.length} destinatario${pendientes.length === 1 ? '' : 's'}.`
               + ` Cada uno lo recibió con sus propios datos; este es el que recibió ${ejemplo.nombre}.\n\n`
               + `Destinatarios:\n${lista}\n\n────────────────────────\n\n${ejemplo.cuerpo_final}`,
-            responderA, adjuntos,
+            adjuntos,
           });
         } catch (e) {
           this.log.warn(`No se pudo enviar la copia del envío ${envioId}: ${(e as Error).message}`);
@@ -819,4 +854,10 @@ export class EnviosService {
     }
     return { actualizados };
   }
+}
+
+/** Lo que se guarda (y se muestra) cuando un correo no sale: sin mensajes técnicos crudos. */
+function mensajeFallo(e: unknown): string {
+  if (e instanceof ErrorCorreo) return e.message.slice(0, 1000);
+  return 'No se pudo enviar el correo. Intenta de nuevo más tarde.';
 }

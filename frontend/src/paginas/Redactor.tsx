@@ -5,7 +5,7 @@ import { api, EnvioDetalle, FiltroEtapa, Grupo, GRUPOS, Invitado, Liceo, Plantil
 import { fechaEncuentro, useEncuentros } from './Encuentro';
 import { useProceso } from '../Layout';
 import { PROPOSITOS_DE_ETAPA, tipoEtapa, useEtapa } from '../etapa';
-import { Caja, Etiqueta, useAviso } from '../ui';
+import { Caja, Etiqueta, useAviso, coincideBusqueda } from '../ui';
 
 interface Inicial {
   grupo?: Grupo;
@@ -187,7 +187,7 @@ export function Redactor({ inicial, onCancelar, volver }: { inicial: Inicial; on
     return '';
   };
 
-  const liceosFiltrados = useMemo(() => (liceos ?? []).filter((l) => `${l.codigo} ${l.nombre}`.toLowerCase().includes(buscarLiceo.toLowerCase())), [liceos, buscarLiceo]);
+  const liceosFiltrados = useMemo(() => (liceos ?? []).filter((l) => coincideBusqueda(`${l.codigo} ${l.nombre}`, buscarLiceo)), [liceos, buscarLiceo]);
   const aEnviar = previa ? previa.destinatarios.filter((d) => !excluir.has(d.clave)) : [];
   const ejemplo = aEnviar[Math.min(verEjemplo, aEnviar.length - 1)];
 

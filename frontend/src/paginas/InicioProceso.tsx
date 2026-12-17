@@ -3,7 +3,7 @@ import { Route, Routes, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, BorradorProceso, Contacto, Genero, InicioProceso, Liceo } from '../api';
 import { useSesion } from '../sesion';
-import { Caja, Cargando, ErrorCarga, Etiqueta, Modal, SelectorGenero, useAviso, Vacio } from '../ui';
+import { Caja, Cargando, ErrorCarga, Etiqueta, Modal, SelectorGenero, useAviso, Vacio, coincideBusqueda } from '../ui';
 import { DetalleGeneracion, ListaGeneraciones } from './Generaciones';
 import { useProceso } from '../Layout';
 import { numeroEtapa } from '../etapa';
@@ -205,7 +205,7 @@ function RevisionLiceos({ borrador }: { borrador: BorradorProceso }) {
 
   const activos = useMemo(() => (data ?? []).filter((l) => l.activo), [data]);
   const lista = useMemo(() => activos.filter((l) => {
-    if (q && !`${l.codigo} ${l.nombre} ${l.comuna ?? ''} ${l.contraparte?.email ?? ''}`.toLowerCase().includes(q.toLowerCase())) return false;
+    if (q && !coincideBusqueda(`${l.codigo} ${l.nombre} ${l.comuna ?? ''} ${l.contraparte?.email ?? ''}`, q)) return false;
     if (filtro === 'sin-revisar') return l.incluido && !l.revisado_en;
     if (filtro === 'fuera') return !l.incluido;
     return true;

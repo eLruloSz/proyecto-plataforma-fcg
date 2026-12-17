@@ -4,7 +4,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Confirmacion, Encuentro, Invitado } from '../api';
 import { useProceso } from '../Layout';
 import { ImportarContactos } from './ImportarContactos';
-import { Cargando, DesplazamientoDoble, ErrorCarga, Etiqueta, fecha, Icono, Modal, nota, useAviso, Vacio } from '../ui';
+
+/** Columna del estudiante: queda fija a la izquierda al desplazar la tabla hacia la derecha. */
+const FIJA = 'sticky left-0 z-[2] shadow-[inset_-1px_0_0_theme(colors.gray.200)]';
+import { Cargando, DesplazamientoDoble, ErrorCarga, Etiqueta, fecha, Icono, Modal, nota, useAviso, Vacio, coincideBusqueda } from '../ui';
 
 function useActualizar() {
   const qc = useQueryClient();
@@ -109,7 +112,7 @@ export function Invitados() {
   const lista = useMemo(() => {
     const filtrados = (data ?? []).filter((i) => {
       if (liceoId && i.liceo_id !== liceoId) return false;
-      if (q && !`${i.codigo} ${i.nombres} ${i.apellido_paterno} ${i.apellido_materno} ${i.liceo}`.toLowerCase().includes(q.toLowerCase())) return false;
+      if (q && !coincideBusqueda(`${i.codigo} ${i.nombres} ${i.apellido_paterno} ${i.apellido_materno ?? ''} ${i.liceo}`, q)) return false;
       if (filtro === 'sin-email') return !i.email;
       if (filtro !== 'todos') return i.confirmacion === filtro;
       return true;
@@ -169,11 +172,12 @@ export function Invitados() {
         </div>
       )}
 
-      <DesplazamientoDoble className="tarjeta">
+      {/* Igual que las demás tablas: barra arriba, encabezados fijos al bajar y nombre fijo al ir a la derecha. */}
+      <DesplazamientoDoble className="tarjeta max-h-[calc(100vh-11rem)] overflow-y-auto">
         <table className="tabla">
           <thead>
             <tr>
-              <th>Id</th><th>Estudiante</th><th>Liceo</th><th>Curso</th><th className="text-right">Prom.</th>
+              <th>Id</th><th className={`${FIJA} !z-[3] bg-gray-50`}>Estudiante</th><th>Liceo</th><th>Curso</th><th className="text-right">Prom.</th>
               <th className="whitespace-nowrap" title="Lugar entre todos los alumnos de la nómina de su liceo, y lugar dentro de su curso">Lugar</th>
               <th className="min-w-[180px]">Email</th><th className="min-w-[120px]">Teléfono</th>
               <th>Aceptó postular</th>{conEncuentro && <><th>Encuentro online</th><th>Asistió</th></>}<th />
@@ -184,7 +188,7 @@ export function Invitados() {
             {lista.map((i) => (
               <tr key={i.id} className={i.confirmacion === 'RECHAZADO' ? 'text-gray-400' : ''}>
                 <td className="font-mono text-xs">{i.codigo}</td>
-                <td className="whitespace-nowrap">{i.apellido_paterno} {i.apellido_materno}, {i.nombres}</td>
+                <td className={`${FIJA} whitespace-nowrap bg-white`}>{i.apellido_paterno} {i.apellido_materno}, {i.nombres}</td>
                 <td className="max-w-[160px] truncate text-gray-600" title={i.liceo}>{i.liceo}</td>
                 <td>{i.curso}</td>
                 <td className="text-right tabular-nums">{nota(i.promedio)}</td>

@@ -91,7 +91,12 @@ verdad (en Gmail, Outlook, el celular):
    a ningún liceo ni estudiante aunque la base tenga contactos reales.
 3. `docker compose --profile app up -d` (recrea el backend con las nuevas variables).
 
-En producción `MAIL_REDIRIGIR_A` va vacío y `SMTP_*` apunta a la casilla de la fundación.
+En producción `MAIL_REDIRIGIR_A` va vacío y el envío es con el Microsoft 365 de la fundación
+(`MS_TENANT_ID`, `MS_CLIENT_ID`, `MS_CLIENT_SECRET`, y `MAIL_FROM` con la cuenta general).
+Todos los correos salen de esa cuenta, quedan en sus *Elementos enviados* y las respuestas
+llegan ahí. Microsoft permite 30 correos por minuto por casilla, así que los envíos grandes
+van en cola (unos 2 segundos entre correo y correo) y los adjuntos de un correo no pueden
+sumar más de 2,8 MB.
 
 ## Usuarios y acceso
 
@@ -216,7 +221,7 @@ API=http://localhost:8080/api node test/flujo-generaciones.mjs       # al final:
 
 - No cargar `02_datos_demo.sql`. El primer usuario se crea con `ADMIN_EMAIL` y
   `ADMIN_PASSWORD`.
-- Configurar el correo real (`SMTP_*`) y un `JWT_SECRET` largo y aleatorio.
+- Configurar el correo real (`MS_*` y `MAIL_FROM`) y un `JWT_SECRET` largo y aleatorio.
 - Respaldar la base y la carpeta de adjuntos.
 
 ## Pendiente

@@ -1,5 +1,5 @@
-import { createContext, useContext, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { createContext, useContext, useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, TareasEtapa as T } from '../api';
 import { useEtapa } from '../etapa';
@@ -121,8 +121,11 @@ export function Tareas({ t, consultando, onTerminar, enPanel }: {
 export function PanelTareasFijo() {
   const { fijo, minimizado, setMinimizado } = usePanelTareas();
   const { consultando } = useEtapa();
-  const { data: t } = useTareasEtapa();
+  const { data: t, refetch } = useTareasEtapa();
   const [terminando, setTerminando] = useState(false);
+  // El panel fijado no se vuelve a montar al cambiar de página: se recalcula en cada cambio de página.
+  const { pathname } = useLocation();
+  useEffect(() => { if (fijo) void refetch(); }, [pathname, fijo, refetch]);
   if (!fijo) return null;
 
   if (minimizado) {

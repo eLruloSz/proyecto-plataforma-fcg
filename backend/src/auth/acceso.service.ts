@@ -72,6 +72,7 @@ export class AccesoService {
       para: u.email,
       asunto: tipo === 'INVITACION' ? 'Invitación al sistema de la Beca Carmen Goudie' : 'Restablecer tu contraseña',
       texto,
+      prioritario: true, // no espera la cola de un envío masivo en curso
     });
   }
 

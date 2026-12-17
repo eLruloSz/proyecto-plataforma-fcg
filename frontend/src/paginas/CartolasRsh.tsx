@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../api';
 import { compararPersonas, DATOS_DE_CARTOLA, datosFaltantes } from '../cartolas';
 import { tipoEtapa, useEtapa } from '../etapa';
-import { Cargando, Caja, ErrorCarga, Etiqueta, fecha, Icono, Vacio } from '../ui';
+import { Cargando, Caja, ErrorCarga, Etiqueta, fecha, Icono, Vacio, coincideBusqueda } from '../ui';
 import { CargarRsh, EstudianteRsh } from './CargarRsh';
 
 /**
@@ -63,7 +63,7 @@ export function CartolasRsh() {
   const lista = useMemo(() => {
     const q = sinTildes(busca.trim());
     return filas.filter(({ f, cartola, faltan }) => {
-      if (q && !sinTildes(`${nombreDe(f)} ${f.nombres} ${f.codigo} ${f.liceo}`).includes(q)) return false;
+      if (q && !coincideBusqueda(`${nombreDe(f)} ${f.nombres} ${f.codigo} ${f.liceo}`, q)) return false;
       if (liceo && f.liceo_id !== liceo) return false;
       if (filtro === 'todos') return true;
       if (filtro === 'incompleta') return faltan === null || faltan > 0;

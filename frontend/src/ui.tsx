@@ -1,4 +1,5 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Genero, Participacion } from './api';
 
 // --- Avisos flotantes ---------------------------------------------------------
@@ -56,7 +57,9 @@ export function Modal({ titulo, onCerrar, children, ancho = 'max-w-2xl', pie, aj
     window.addEventListener('keydown', esc);
     return () => window.removeEventListener('keydown', esc);
   }, [onCerrar]);
-  return (
+  // Se dibuja directo en <body> (portal): así no hereda márgenes ni estilos del contenedor
+  // donde se abre (ej. el margen de «space-y-*», que dejaba una franja sin oscurecer arriba).
+  return createPortal(
     <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/40 p-4 sm:p-10" onMouseDown={onCerrar}>
       <div role="dialog" aria-modal="true" aria-label={titulo}
         className={`w-full ${ancho} rounded-lg bg-white text-left shadow-xl ${ajustado ? 'flex max-h-full flex-col' : ''}`} onMouseDown={(e) => e.stopPropagation()}>
@@ -67,7 +70,8 @@ export function Modal({ titulo, onCerrar, children, ancho = 'max-w-2xl', pie, aj
         <div className={`px-5 py-4 ${ajustado ? 'min-h-0 flex-1 overflow-y-auto' : ''}`}>{children}</div>
         {pie && <div className="flex justify-end gap-2 border-t border-gray-200 px-5 py-3">{pie}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -200,4 +204,16 @@ export function SelectorGenero({ id, valor, onCambio, disabled }: { id?: string;
       <option value="M">Masculino («Estimado»)</option>
     </select>
   );
+}
+
+/** Texto en minúsculas y sin tildes, para comparar en las búsquedas. */
+const normalizarBusqueda = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/**
+ * Búsqueda por palabras: calza si CADA palabra escrita aparece en el texto, en cualquier orden y sin
+ * importar tildes ni mayúsculas. Ej.: «lucas herrera» encuentra «Herrera Vidal, Lucas Gabriel».
+ */
+export function coincideBusqueda(texto: string, consulta: string): boolean {
+  const t = normalizarBusqueda(texto);
+  return normalizarBusqueda(consulta).split(/\s+/).filter(Boolean).every((p) => t.includes(p));
 }

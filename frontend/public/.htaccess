@@ -1,5 +1,7 @@
 # Configuración de Apache (hosting de la fundación) para el frontend.
 # Vite copia este archivo tal cual a dist/, así que se sube junto con el resto.
+# OJO: cPanel agrega aquí un bloque "CLOUDLINUX PASSENGER CONFIGURATION" al crear
+# la app Node. Si ya existe en el servidor, no lo borres al subir este archivo.
 
 RewriteEngine On
 
@@ -10,6 +12,8 @@ RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 # 2) Rutas de React Router (/etapas, /ranking, ...): no existen como archivos en
 #    el servidor. Si lo pedido no es un archivo ni una carpeta real, se entrega
 #    index.html y React muestra la página que corresponde.
+#    Se excluye /api: esas peticiones son del backend (app Node de cPanel).
+RewriteCond %{REQUEST_URI} !^/api(/|$)
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteCond %{REQUEST_FILENAME} !-d
 RewriteRule ^ index.html [L]

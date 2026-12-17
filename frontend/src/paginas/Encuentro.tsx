@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Encuentro, VistaAvance } from '../api';
-import { Caja, Icono, Modal, useAviso, Vacio } from '../ui';
+import { Caja, Icono, Modal, useAviso, Vacio, coincideBusqueda } from '../ui';
 
 type Fila = VistaAvance['estudiantes'][number];
 const nombre = (f: Fila) => `${f.apellido_paterno} ${f.apellido_materno ?? ''}, ${f.nombres}`.replace(' ,', ',');
@@ -186,7 +186,7 @@ export function RegistrarAsistencia({ encuentro, estudiantes, onCerrar }: { encu
     .sort((a, b) => nombre(a).localeCompare(nombre(b))), [estudiantes, encuentro.id]);
   const [ausentes, setAusentes] = useState<Set<string>>(() => new Set(inscritos.filter((f) => f.asistio_encuentro === false).map((f) => f.id)));
   const [buscar, setBuscar] = useState('');
-  const visibles = inscritos.filter((f) => !buscar.trim() || `${nombre(f)} ${f.codigo} ${f.liceo}`.toLowerCase().includes(buscar.trim().toLowerCase()));
+  const visibles = inscritos.filter((f) => !buscar.trim() || coincideBusqueda(`${nombre(f)} ${f.codigo} ${f.liceo}`, buscar));
   const alternar = (id: string) => setAusentes((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const guardar = useMutation({
     mutationFn: () => api.post<{ asistieron: number; ausentes: number; encuentros: Encuentro[] }>(`/encuentros/${encuentro.id}/asistencia`, { ausentes: [...ausentes] }),

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api, Liceo } from '../api';
-import { Cargando, Etiqueta, ErrorCarga, EtiquetaParticipacion, fecha } from '../ui';
+import { Cargando, Etiqueta, ErrorCarga, EtiquetaParticipacion, fecha, coincideBusqueda } from '../ui';
 
 export function useLiceos() {
   return useQuery({ queryKey: ['liceos'], queryFn: () => api.get<Liceo[]>('/liceos') });
@@ -14,7 +14,7 @@ export function Liceos() {
   const [q, setQ] = useState('');
 
   const lista = useMemo(() => (data ?? []).filter((l) => {
-    if (q && !`${l.codigo} ${l.nombre} ${l.comuna}`.toLowerCase().includes(q.toLowerCase())) return false;
+    if (q && !coincideBusqueda(`${l.codigo} ${l.nombre} ${l.comuna ?? ''}`, q)) return false;
     if (filtro === 'sin-nomina') return !l.nomina && l.participacion !== 'NO_PARTICIPA';
     if (filtro === 'sin-email') return !l.contraparte?.email;
     return true;

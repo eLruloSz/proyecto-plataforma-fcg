@@ -249,15 +249,21 @@ export class CartolasService {
   async estudiantes(q: string | undefined) {
     const texto = (q ?? '').trim();
     if (texto.length < 2) return [];
-    const patron = `%${texto.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    // Cada palabra debe aparecer (en cualquier orden, sin importar tildes): «lucas herrera» encuentra
+    // «Herrera Vidal, Lucas Gabriel».
+    const sinTildes = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const palabras = sinTildes(texto).split(/\s+/).filter(Boolean).slice(0, 8);
+    const patrones = palabras.map((w) => `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
+    const NORMALIZAR = (sql: string) => `translate(lower(${sql}), 'áéíóúüñàèìòù', 'aeiouunaeiou')`;
+    const completo = NORMALIZAR(`p.codigo || ' ' || pe.nombres || ' ' || pe.apellido_paterno || ' ' || COALESCE(pe.apellido_materno, '')`);
+    const condiciones = patrones.map((_, i) => `${completo} LIKE $${i + 2}`).join(' AND ');
     const filas: any[] = await this.ds.query(
       `SELECT p.id, p.codigo, pe.nombres, pe.apellido_paterno, pe.apellido_materno, l.nombre AS liceo,
               (SELECT to_jsonb(fi) - 'postulacion_id' - 'actualizado_por' FROM fichas_postulacion fi WHERE fi.postulacion_id = p.id) AS ficha_actual
          FROM postulaciones p JOIN personas pe ON pe.id = p.persona_id JOIN liceos l ON l.id = p.liceo_id
-        WHERE p.proceso_id = $1
-          AND (p.codigo ILIKE $2 OR (pe.nombres || ' ' || pe.apellido_paterno || ' ' || COALESCE(pe.apellido_materno, '')) ILIKE $2)
+        WHERE p.proceso_id = $1 AND ${condiciones}
         ORDER BY pe.apellido_paterno, pe.nombres LIMIT 15`,
-      [await this.proceso.id(), patron]);
+      [await this.proceso.id(), ...patrones]);
     return filas.map((f) => ({
       id: f.id, codigo: f.codigo, liceo: f.liceo, fichaActual: f.ficha_actual, yaCargada: null,
       nombre: [f.nombres, f.apellido_paterno, f.apellido_materno].filter(Boolean).join(' '),
