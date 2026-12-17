@@ -21,20 +21,27 @@ export class AuthService implements OnModuleInit {
 
   /**
    * Primer arranque en producción: si no existe ningún usuario y están
-   * definidas ADMIN_EMAIL / ADMIN_PASSWORD, crea ese usuario (rol EQUIPO).
+   * definidas ADMIN_EMAIL / ADMIN_PASSWORD, crea esas cuentas (rol EQUIPO).
+   * ADMIN_EMAIL acepta varios correos separados por coma (las coordinadoras),
+   * y ADMIN_NOMBRE sus nombres en el mismo orden. Todas parten con la misma
+   * contraseña temporal, que cada una cambia en "Mi perfil".
    * Desde ahí, el resto de las cuentas se crean por invitación en "Usuarios".
    */
   async onModuleInit() {
-    const email = this.cfg.get<string>('ADMIN_EMAIL');
+    const emails = (this.cfg.get<string>('ADMIN_EMAIL') ?? '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
     const password = this.cfg.get<string>('ADMIN_PASSWORD');
-    if (!email || !password) return;
+    if (!emails.length || !password) return;
     const [{ n }] = await this.ds.query(`SELECT COUNT(*)::int AS n FROM usuarios`);
     if (n > 0) return;
-    await this.ds.query(
-      `INSERT INTO usuarios (email, password_hash, nombre_completo, rol) VALUES ($1, $2, $3, 'EQUIPO')`,
-      [email.toLowerCase(), await bcrypt.hash(password, 10), this.cfg.get('ADMIN_NOMBRE') ?? 'Administración'],
-    );
-    this.log.log(`Usuario inicial creado: ${email}`);
+    const nombres = (this.cfg.get<string>('ADMIN_NOMBRE') ?? '').split(',').map((x) => x.trim());
+    const hash = await bcrypt.hash(password, 10);
+    for (const [i, email] of emails.entries()) {
+      await this.ds.query(
+        `INSERT INTO usuarios (email, password_hash, nombre_completo, rol) VALUES ($1, $2, $3, 'EQUIPO')`,
+        [email, hash, nombres[i] || 'Coordinación de la beca'],
+      );
+      this.log.log(`Usuario inicial creado: ${email}`);
+    }
   }
 
   private async emitirToken(u: { id: string; email: string; nombre_completo: string; rol: string; sesion_version: number }) {

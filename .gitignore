@@ -11,3 +11,4 @@ uploads/
 # Build del frontend listo para subir al subdominio (no se versiona)
 frontend/dist-hosting/
 frontend/subir-a-becas.zip
+salida/

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
 import { join } from 'path';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -38,7 +38,7 @@ export async function aplicarMigraciones(ds: DataSource, carpeta: string, conDat
   const filas: { archivo: string }[] = await ds.query(`SELECT archivo FROM migraciones_aplicadas`);
   const aplicadas = new Set(filas.map((f) => f.archivo));
   const pendientes = readdirSync(carpeta)
-    .filter((f) => /^\d+_.+\.sql$/.test(f) && !aplicadas.has(f))
+    .filter((f) => /^\d+_.+\.sql$/.test(f) && !aplicadas.has(f) && statSync(join(carpeta, f)).isFile())
     .sort((a, b) => parseInt(a, 10) - parseInt(b, 10) || a.localeCompare(b));
   if (!pendientes.length) return log.log('La base está al día.');
 

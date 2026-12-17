@@ -19,7 +19,7 @@ Write-Host 'Esperando a que arranque Postgres 10...'
 do { Start-Sleep -Seconds 2; docker exec $nombre pg_isready -U postgres -d becas 2>$null | Out-Null } until ($LASTEXITCODE -eq 0)
 
 $ok = $true
-foreach ($a in (Get-ChildItem $carpetaDb -Filter '*.sql' | Sort-Object Name)) {
+foreach ($a in (Get-ChildItem $carpetaDb -Filter '*.sql' -File | Sort-Object Name)) {
   docker exec $nombre psql -U postgres -d becas -v ON_ERROR_STOP=1 -q -f "/db/$($a.Name)" 2>&1 | Out-String | Set-Variable salida
   if ($LASTEXITCODE -ne 0) { Write-Host "FALLA  $($a.Name)" -ForegroundColor Red; Write-Host $salida; $ok = $false; break }
   Write-Host "ok     $($a.Name)"

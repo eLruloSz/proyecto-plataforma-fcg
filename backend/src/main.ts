@@ -22,7 +22,10 @@ async function bootstrap() {
   }
 
   app.use(helmet());
-  app.setGlobalPrefix('api');
+  // Prefijo de las rutas. En el hosting (cPanel) la app está publicada en /api;
+  // si el servidor ya le quita ese /api a las peticiones, se define API_PREFIX=/
+  const prefijo = process.env.API_PREFIX === '/' ? '' : (process.env.API_PREFIX ?? 'api');
+  app.setGlobalPrefix(prefijo);
   app.useGlobalPipes(
     new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
   );
@@ -38,7 +41,11 @@ async function bootstrap() {
     .setVersion('0.1.0')
     .addBearerAuth()
     .build();
-  SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
+  // Documentación de la API (/api/docs): solo en desarrollo. En producción
+  // (NODE_ENV=production, como en cPanel y en el Dockerfile) no se publica,
+  // salvo que se defina API_DOCS=true.
+  const conDocs = process.env.API_DOCS === 'true' || process.env.NODE_ENV !== 'production';
+  if (conDocs) SwaggerModule.setup(prefijo ? `${prefijo}/docs` : 'docs', app, SwaggerModule.createDocument(app, config));
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port);

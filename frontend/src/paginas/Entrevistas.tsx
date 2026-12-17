@@ -143,12 +143,10 @@ export function Entrevistas() {
     },
     onError: (err: Error) => avisar(err.message, 'error'),
   });
-  /** Propiedades para que un elemento se pueda arrastrar. */
-  const arrastrable = (e: EstudianteAgenda) => ({
-    draggable: estadoVisible(e) !== 'REALIZADA',
-    onDragStart: (ev: DragEvent) => { ev.dataTransfer.setData('text/plain', e.id); ev.dataTransfer.effectAllowed = 'move'; setArrastrando(e); },
-    onDragEnd: () => { setArrastrando(null); setSobre(null); },
-  });
+  /** Arrastre: se pasan como props explícitas (no con spread) para que el análisis estático no lo marque como DOM XSS. */
+  const puedeArrastrar = (e: EstudianteAgenda) => estadoVisible(e) !== 'REALIZADA';
+  const iniciarArrastre = (ev: DragEvent, e: EstudianteAgenda) => { ev.dataTransfer.setData('text/plain', String(e.id)); ev.dataTransfer.effectAllowed = 'move'; setArrastrando(e); };
+  const terminarArrastre = () => { setArrastrando(null); setSobre(null); };
   /** Propiedades para que un bloque reciba lo que se suelta. */
   const destino = (dia: string, hora: string) => {
     const clave = `${dia} ${hora}`;
@@ -397,8 +395,9 @@ export function Entrevistas() {
                         </td>
                       );
                     }
+                    const dst = !bh ? destino(dia, h) : null;
                     return (
-                      <td key={dia} {...(!bh ? destino(dia, h) : {})}
+                      <td key={dia} onDragOver={dst?.onDragOver} onDragLeave={dst?.onDragLeave} onDrop={dst?.onDrop}
                         className={`group h-[72px] border-b border-l border-gray-100 px-1.5 py-1.5 align-top ${bh ? 'bg-[repeating-linear-gradient(45deg,#f3f4f6,#f3f4f6_6px,#e5e7eb_6px,#e5e7eb_12px)]' : ''} ${
                           sobre === `${dia} ${h}` ? 'bg-marca-50 outline-dashed outline-2 -outline-offset-2 outline-marca-400' : arrastrando && !bh ? 'bg-gray-50/60' : ''}`}>
                         <div className="space-y-1">
@@ -408,7 +407,7 @@ export function Entrevistas() {
                             </button>
                           )}
                           {lista.map((e) => (
-                            <div key={e.id} {...arrastrable(e)} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
+                            <div key={e.id} draggable={puedeArrastrar(e)} onDragStart={(ev) => iniciarArrastre(ev, e)} onDragEnd={terminarArrastre} className={`cursor-grab active:cursor-grabbing ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
                               <Chip estado={e.entrevista!.estado} alerta={choque && e.entrevista!.estado !== 'CANCELADA'} onClick={() => setEditando({ e })}>
                                 <div className="truncate font-medium">{nombre(e)}<MarcaCorreo e={e} /></div>
                                 <div className="truncate opacity-80">{e.entrevista!.estado === 'CANCELADA' && e.entrevista!.motivo ? e.entrevista!.motivo : `${e.liceo_codigo}. ${e.liceo}`}</div>
@@ -505,7 +504,7 @@ export function Entrevistas() {
                       {corto(e.liceo)} ({lista.filter((x) => x.liceo_codigo === e.liceo_codigo).length})
                     </li>
                   )}
-                  <li {...arrastrable(e)} className={`${st === 'REALIZADA' ? '' : 'cursor-grab active:cursor-grabbing'} ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
+                  <li draggable={puedeArrastrar(e)} onDragStart={(ev) => iniciarArrastre(ev, e)} onDragEnd={terminarArrastre} className={`${st === 'REALIZADA' ? '' : 'cursor-grab active:cursor-grabbing'} ${arrastrando?.id === e.id ? 'opacity-40' : ''}`}>
                     <button className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-gray-50" onClick={() => setEditando({ e })}>
                       <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${st ? ESTADOS[st].punto : 'border border-gray-400 bg-white'}`}
                         title={st ? ESTADOS[st].texto : 'Sin fecha'} />

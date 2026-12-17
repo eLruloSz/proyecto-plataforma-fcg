@@ -14,7 +14,21 @@
 --   * Catálogo de hitos por liceo configurable (no hardcodeado).
 -- ============================================================================
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+-- gen_random_uuid() (para los id de las tablas) viene incluida desde PostgreSQL 13.
+-- En versiones anteriores era parte de la extensión pgcrypto, que el hosting de la
+-- fundación (PostgreSQL 10, Namecheap) no permite instalar. Si no existe, se define
+-- aquí con SQL puro: genera un UUID versión 4. Solo se usa para identificadores;
+-- los tokens de acceso se generan en el backend con el módulo crypto de Node.
+DO $$
+BEGIN
+  IF to_regproc('gen_random_uuid') IS NULL THEN
+    CREATE FUNCTION public.gen_random_uuid() RETURNS uuid AS $f$
+      SELECT overlay(overlay(md5(random()::text || clock_timestamp()::text || random()::text)
+               placing '4' from 13)
+             placing substr('89ab', 1 + floor(random() * 4)::int, 1) from 17)::uuid
+    $f$ LANGUAGE sql VOLATILE;
+  END IF;
+END $$;
 
 CREATE OR REPLACE FUNCTION fn_actualizar_timestamp()
 RETURNS TRIGGER AS $$
